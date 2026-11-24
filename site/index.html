@@ -17,7 +17,7 @@
     </script>
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="./style.css?v=cloud-flight" />
-    <link rel="stylesheet" href="./views.css?v=schedules-update" />
+    <link rel="stylesheet" href="./views.css?v=manual-refresh" />
   </head>
   <body>
     <header>
@@ -106,12 +106,13 @@
         </select></label
       >
       <span id="dataStamp"></span>
+      <a class="manualRefresh" href="https://github.com/Tachibakakeru/Animovieinfo-site/actions/workflows/pages.yml" target="_blank" rel="noopener">手動更新場次 ↗</a>
     </footer>
     <dialog id="detail">
       <button class="close" aria-label="關閉電影詳情">×</button>
       <div id="detailBody"></div>
     </dialog>
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=schedules-update"></script>
+    <script type="module" src="./app.js?v=manual-refresh"></script>
   </body>
 </html>

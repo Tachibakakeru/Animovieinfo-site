@@ -520,6 +520,20 @@ legend {
 .mapNote a {
   color: var(--link);
 }
+.manualRefresh {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--link);
+  background: var(--surface);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.manualRefresh:hover {
+  background: var(--raised);
+}
 .leaflet-container {
   font-family: inherit;
 }

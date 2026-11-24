@@ -370,6 +370,7 @@ def atmovies_chains(master):
         if canonical in films:
             films[alias] = films[canonical]
     latest = (date.fromisoformat(TODAY) + timedelta(days=14)).isoformat()
+    yesterday = (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
     jobs = []
     for name, code in choices:
         place = branches.get(branch_key(name))
@@ -387,9 +388,9 @@ def atmovies_chains(master):
             match = re.fullmatch(re.escape(path) + r"(\d{4})(\d\d)(\d\d)/", link["href"])
             if match:
                 day = "-".join(match.groups())
-                if TODAY < day <= latest:
+                if TODAY <= day <= latest:
                     dates[day] = urljoin(base, link["href"])
-        pages = [(TODAY, base, current)]
+        pages = [(None, base, current)]
         for day, url in sorted(dates.items()):
             try:
                 page = soup(url)
@@ -410,9 +411,11 @@ def atmovies_chains(master):
                 if not heading:
                     continue
                 day = heading[:10].replace("/", "-")
-                if day != expected_date:
+                valid_dates = (TODAY, yesterday) if expected_date is None else (expected_date,)
+                if day not in valid_dates:
                     continue
-                checked.add(brand)
+                if day >= TODAY:
+                    checked.add(brand)
                 for table in page.select("ul#theaterShowtimeTable"):
                     title = table.select_one(".filmTitle a")
                     m = films.get(key(title.get_text(strip=True))) if title else None
@@ -429,8 +432,8 @@ def atmovies_chains(master):
                                 version = text
                             elif TIME.fullmatch(text) and text >= "06:00":
                                 session(m,cid,day,text,version,source)
-    if checked != {"新光影城", "威秀影城"}:
-        raise ValueError(f"Missing dated AtMovies schedules for { {'新光影城', '威秀影城'} - checked }")
+    if missing := {"新光影城", "威秀影城"} - checked:
+        print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
 
 
 def previous_official_sessions(url):

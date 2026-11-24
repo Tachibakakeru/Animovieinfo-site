@@ -7,7 +7,7 @@ import {
   countdown,
   fullMotion,
 } from "./shared.js";
-import { setupMap } from "./map.js?v=schedules-update";
+import { setupMap } from "./map.js?v=manual-refresh";
 
 let db,
   mapView,

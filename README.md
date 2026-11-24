@@ -14,6 +14,15 @@
 - 片單、部分場次及影城位置參考原始專案。 [動畫電影上映地圖](https://dandadany.github.io/anime_movie_screening/)
 - GitHub Actions 排定每三小時擷取及部署（台北時間 01:59、04:59、07:59、10:59、13:59、16:59、19:59、22:59）。實際執行可能延後。首頁和場次地圖都顯示資料擷取時間，更新失敗時保留前次部署。
 
+## 手動更新與排錯
+
+1. 在首頁頁尾或場次地圖下方點「手動更新場次」，以具儲存庫寫入權限的 GitHub 帳號登入。
+2. 在 Actions 點 **Run workflow**，選擇 `main`，勾選 **Refresh listings before deployment**，再按 **Run workflow**。完成後重新整理映藍，查看「資料擷取」時間。
+3. 若已有一筆更新在擷取或發佈，等它完成。若明顯卡在 **Queued** 且沒有開始執行，進入該筆紀錄按 **Cancel workflow**，等它取消後再啟動新的一筆。
+4. 若顯示 **Failure**，打開 `prepare` 的 **Refresh public schedules** 查看錯誤。上游暫時失敗時可稍後重跑，公開站會保留最後成功的版本。開眼預設頁若尚未換日，本站使用來源標明的日期，並繼續匯入其餘來源已驗證的場次。
+
+[更新工作流程](https://github.com/Tachibakakeru/Animovieinfo-site/actions/workflows/pages.yml)
+
 ## 本機執行
 
 需要 Python 3.10 以上。在專案根目錄執行下列指令。既有快照可直接用預覽指令開啟。
