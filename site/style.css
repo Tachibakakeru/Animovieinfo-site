@@ -603,11 +603,15 @@ html[data-theme="dark"] #themeToggle .moon {
   color: var(--surface);
 }
 [data-section="movies"] .hero::before {
-  background: radial-gradient(ellipse at 77% 0%, #3b60a2 0, transparent 57%),
-    linear-gradient(130deg, #08182e, #1b335e 65%, #243964);
+  background: #0c1b30 url("./art/cinema-auditorium.webp") 66% center / cover no-repeat;
 }
 [data-section="movies"] .hero::after {
-  background: linear-gradient(90deg, #06132799, transparent 75%);
+  background: linear-gradient(90deg, #071426d9, #07142699 41%, transparent 78%);
+}
+@media (max-width: 560px) {
+  [data-section="movies"] .hero::after {
+    background: linear-gradient(90deg, #071426e6, #071426ad 60%, #07142630);
+  }
 }
 .noPoster {
   display: grid;
