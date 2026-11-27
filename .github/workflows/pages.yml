@@ -1,4 +1,4 @@
-name: Update animation listings and publish
+name: Update cinema listings and publish
 on:
   push:
     branches: [main]

@@ -1,18 +1,19 @@
-# 映藍 ANIMOVIE
+# 映藍 CINEMA｜電影與動畫上映情報
 
-查詢臺灣電影院正在上映與即將上映的動畫電影，從海報打開作品介紹，再依日期、時段、縣市、放映規格或品牌篩選放映場次。
+查詢臺灣電影院正在上映與即將上映的作品。動畫與一般電影各有片單、電影詳情與全視窗場次地圖，可依日期、時段、縣市、放映規格或品牌篩選。
 
-**[開啟映藍網站](https://tachibakakeru.github.io/Animovieinfo-site/)**
+- 動畫專區：[上映情報](https://tachibakakeru.github.io/Animovieinfo-site/#films) · [場次地圖](https://tachibakakeru.github.io/Animovieinfo-site/#map)
+- 電影專區：[上映情報](https://tachibakakeru.github.io/Animovieinfo-site/?section=movies#films) · [場次地圖](https://tachibakakeru.github.io/Animovieinfo-site/?section=movies#map)
 
 首頁翻頁鐘與上映倒數共用台北時間。只有上映日期的作品，以當天零點為倒數目標；實際開演時間請查場次表。頁尾可選擇完整動畫或跟隨系統偏好。
 
 ## 資料與更新
 
-- 直接讀取 [國賓](https://www.ambassador.com.tw/)、[喜樂時代](https://ticket.centuryasia.com.tw/)、[秀泰影城](https://www.showtimes.com.tw/programs/) 與 [親親影城](https://www.ccmovie.com.tw/) 的公開片目及場次。
-- 新光與美麗新依影片、分店、日期與開演時間匯入官方公開場次及版本。僅保留已確認為動畫的作品。 [新光影城官網](https://www.skcinemas.com/Sessions/Sessions?cinemaId=1002) · [美麗新影城官網](https://www.miranewcinemas.com/Booking/Timetable)
+- 直接讀取 [國賓](https://www.ambassador.com.tw/)、[喜樂時代](https://ticket.centuryasia.com.tw/)、[秀泰影城](https://www.showtimes.com.tw/programs/) 與 [親親影城](https://www.ccmovie.com.tw/) 的公開片目及場次。以來源標示的影片類型分類，一般電影包含劇情長片、紀錄片、重映與電影特別放映。類型缺失、影城賽事直播或演唱會節目略過；場次涵蓋範圍依各來源公告。
+- 新光與美麗新依影片、分店、日期與開演時間匯入官方公開場次及版本。僅匯入能和已確認片目對應的場次。 [新光影城官網](https://www.skcinemas.com/Sessions/Sessions?cinemaId=1002) · [美麗新影城官網](https://www.miranewcinemas.com/Booking/Timetable)
 - 威秀、MUVIE 和新光的補充場次取自開眼所列的分店與日期。威秀 2026/11/20–24 另補本期從官網確認的三家柯南場次。每筆場次附來源，規格尚待確認時會標示「規格待核對」。 [開眼電影網](https://www.atmovies.com.tw/showtime/) · [威秀官方電影頁](https://www.vscinemas.com.tw/VsWeb/film/detail.aspx?id=9075)
-- 片單、部分場次及影城位置參考原始專案。 [動畫電影上映地圖](https://dandadany.github.io/anime_movie_screening/)
-- GitHub Actions 排定每三小時擷取及部署（台北時間 01:59、04:59、07:59、10:59、13:59、16:59、19:59、22:59）。實際執行可能延後。首頁和場次地圖都顯示資料擷取時間，更新失敗時保留前次部署。
+- 動畫片單、動畫補充場次及影城位置參考原始專案。 [動畫電影上映地圖](https://dandadany.github.io/anime_movie_screening/)
+- GitHub Actions 排定每三小時擷取及部署（台北時間 01:59、04:59、07:59、10:59、13:59、16:59、19:59、22:59）。一次擷取會更新兩個專區。實際執行可能延後。片單和場次地圖都顯示各自的資料擷取時間，更新失敗時保留前次部署。
 
 ## 手動更新與排錯
 
@@ -33,12 +34,12 @@ python scripts/update_data.py
 python scripts/preview.py
 ```
 
-開啟 http://127.0.0.1:18764/ 。網站入口為 `site/index.html`，片單與地圖共用 `site/data.json`。正式網站由 GitHub Pages 發佈 `site/`。如自行部署，可在 Pages 設定選擇 GitHub Actions，設定儲存庫變數 `PUBLISH_PAGES=true` 後執行工作流程。
+開啟 http://127.0.0.1:18764/ 。網站入口為 `site/index.html`，動畫片單與地圖讀取 `site/data.json`，電影片單與地圖讀取 `site/movies-data.json`。兩個專區共用前端版型。正式網站由 GitHub Pages 發佈 `site/`。如自行部署，可在 Pages 設定選擇 GitHub Actions，設定儲存庫變數 `PUBLISH_PAGES=true` 後執行工作流程。
 
 ## 圖像、地圖與授權
 
 - 電影海報、劇照、作品名稱與商標之相關權利歸各權利人。電影詳情列有電影資料、海報及劇照的出處。公開版從來源網站載入電影圖片，未在本儲存庫散布圖片副本；再次使用請查閱原權利人的授權。影像能否顯示取決於來源站。
-- 首頁飛機穿梭雲層的插畫為本專案使用生成式 AI 製作的主視覺。
+- 動畫專區飛機穿梭雲層的插畫為本專案使用生成式 AI 製作的主視覺。
 - 地圖元件 Leaflet 1.9.4 使用 BSD-2-Clause 授權，著作權及完整條款見 [Leaflet LICENSE](site/vendor/leaflet/LICENSE.txt)。
 - 地圖資料 © OpenStreetMap contributors，以 ODbL 授權。底圖由 OpenStreetMap 提供，地圖內保留署名。[著作權與授權](https://www.openstreetmap.org/copyright) · [圖磚使用政策](https://operations.osmfoundation.org/policies/tiles/)
 - 本網站為獨立整理的電影資訊服務；場次異動及購票以影城最新公告為準。

@@ -7,7 +7,23 @@ import {
   countdown,
   fullMotion,
 } from "./shared.js";
-import { setupMap } from "./map.js?v=manual-refresh";
+import { setupMap } from "./map.js?v=cinema-sections";
+
+const moviesSection = document.documentElement.dataset.section === "movies";
+const sectionName = moviesSection ? "電影" : "動畫";
+const catalogue = sectionName + "片單";
+const view = location.hash.startsWith("#map") ? "#map" : "#films";
+$("#animeSection").href = "./" + view;
+$("#moviesSection").href = "./?section=movies" + view;
+if (moviesSection) {
+  $("#animeSection").removeAttribute("aria-current");
+  $("#moviesSection").setAttribute("aria-current", "page");
+  $("#heroTitle").innerHTML = "電影<span>上映情報</span>";
+  $(".hero .intro").textContent = "探索劇情長片、紀錄片與重映作品，找到適合你的放映場次。";
+}
+$("#filmsNav").textContent = catalogue;
+$("#collectionTitle").textContent = catalogue;
+$(".ctaLabel").textContent = "探索" + catalogue;
 
 let db,
   mapView,
@@ -15,6 +31,7 @@ let db,
   lastDate = "",
   lastMinute = "",
   currentMovie;
+const showsByMovie = new Map();
 const dialog = $("#detail");
 const dates = new Intl.DateTimeFormat("zh-TW", {
   timeZone: "Asia/Taipei",
@@ -24,14 +41,12 @@ const dates = new Intl.DateTimeFormat("zh-TW", {
   weekday: "long",
 });
 const poster = (m) =>
-  '<img src="' +
-  safeUrl(m.poster) +
-  '" alt="' +
-  esc(m.title) +
-  ' 海報" loading="lazy">';
+  m.poster
+    ? '<img src="' + safeUrl(m.poster) + '" alt="' + esc(m.title) + ' 海報" loading="lazy">'
+    : '<span class="noPoster">海報尚未提供</span>';
 function status(m, day) {
   if (m.releaseDate > day) return "upcoming";
-  if (db.sessions.some((s) => s.movieId === m.id && s.date >= day))
+  if (showsByMovie.get(m.id)?.some((s) => s.date >= day))
     return "now";
   if (m.releaseDate === day) return "now";
   return "past";
@@ -46,11 +61,10 @@ function renderFilms() {
       .toLocaleLowerCase()
       .includes(query),
   );
-  const popularity = (m) =>
-    db.sessions.filter((s) => s.movieId === m.id && s.date >= day).length;
+  const popularity = new Map(result.map((m) => [m.id, (showsByMovie.get(m.id) || []).filter((s) => s.date >= day).length]));
   result.sort((a, b) =>
     category === "now"
-      ? popularity(b) - popularity(a) ||
+      ? popularity.get(b.id) - popularity.get(a.id) ||
         b.releaseDate.localeCompare(a.releaseDate)
       : a.releaseDate.localeCompare(b.releaseDate),
   );
@@ -157,8 +171,8 @@ function openMovie(m) {
 }
 function updateNextShow(now) {
   if (!dialog.open) return;
-  const next = db.sessions
-    .filter((s) => s.movieId === currentMovie.id && timeOf(s) >= now)
+  const next = (showsByMovie.get(currentMovie.id) || [])
+    .filter((s) => timeOf(s) >= now)
     .sort((a, b) => timeOf(a) - timeOf(b))[0];
   $("#nextShow").textContent = next
     ? "最近一場　" +
@@ -300,6 +314,10 @@ async function route(initial = false) {
   const token = ++routeId;
   const [page, id] = location.hash.slice(1).split("/");
   const mapping = page === "map";
+  const destination = mapping ? "#map" : "#films";
+  $("#animeSection").href = "./" + destination;
+  $("#moviesSection").href = "./?section=movies" + destination;
+  document.title = "映藍｜" + sectionName + (mapping ? "場次地圖" : "上映情報");
   const before = $("#films").hidden ? $("#mapPage") : $("#films");
   const after = mapping ? $("#mapPage") : $("#films");
   const changing = before !== after;
@@ -316,6 +334,8 @@ async function route(initial = false) {
   document.body.classList.toggle("mapView", mapping);
   $("#filmsNav").classList.toggle("active", !mapping);
   $("#mapNav").classList.toggle("active", mapping);
+  $(mapping ? "#mapNav" : "#filmsNav").setAttribute("aria-current", "page");
+  $(mapping ? "#filmsNav" : "#mapNav").removeAttribute("aria-current");
   if (mapping) mapView?.open(id);
   if (changing && !initial) fade(after, true, 320);
   const top =
@@ -386,9 +406,13 @@ function scheduleTick() {
 }
 scheduleTick();
 try {
-  const response = await fetch("./data.json", { cache: "no-cache" });
+  const response = await fetch(moviesSection ? "./movies-data.json" : "./data.json", { cache: "no-cache" });
   if (!response.ok) throw new Error("data");
   db = await response.json();
+  for (const show of db.sessions) {
+    if (!showsByMovie.has(show.movieId)) showsByMovie.set(show.movieId, []);
+    showsByMovie.get(show.movieId).push(show);
+  }
   $("#dataStamp").textContent =
     "資料更新　" +
     taipei(Date.parse(db.updatedAt)).slice(0, 16).replace("T", " ") +
@@ -398,7 +422,7 @@ try {
     "。本期收錄 " +
     db.cinemas.length +
     " 家影城的已公告場次，涵蓋範圍依來源公布進度變動。";
-  mapView = setupMap(db);
+  mapView = setupMap(db, sectionName);
   renderFilms();
   route(true);
 } catch (error) {

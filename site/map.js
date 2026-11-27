@@ -18,7 +18,7 @@ function projection(version = "") {
     (label.includes("數位") ? "數位" : "規格待核對");
 }
 
-export function setupMap(db) {
+export function setupMap(db, sectionName) {
   const theaters = new Map(db.cinemas.map((c) => [c.id, c]));
   const films = new Map(db.movies.map((m) => [m.id, m]));
   const page = $("#mapPage");
@@ -41,9 +41,16 @@ export function setupMap(db) {
     activeCinema = "";
   const pins = new Map();
   const facets = { city: "縣市", version: "放映規格", brand: "品牌" };
-  const formats = new Map(db.sessions.map((s) => [s, projection(s.version)]));
+  const formats = new Map();
+  const byDate = new Map();
+  for (const s of db.sessions) {
+    formats.set(s, projection(s.version));
+    if (!byDate.has(s.date)) byDate.set(s.date, []);
+    byDate.get(s.date).push(s);
+  }
   page.innerHTML =
-    '<div class="mapHeading"><h1>電影場次地圖</h1></div><div class="mapShell"><aside class="filterPane"><div class="paneHead"><h2>篩選場次</h2><button id="clear">重設</button></div><fieldset><legend>放映日期</legend><div id="dayBtns" class="chips"></div></fieldset><label class="field">電影<select id="pickFilm"></select></label><fieldset><legend>開始時間 <output id="fromValue">00:00 起</output></legend><input type="range" id="from" aria-label="場次開始時間" min="0" max="1439" step="1" value="0"><button class="liveToggle" id="liveTime" aria-pressed="false">從現在起</button></fieldset><fieldset><legend>快速時段</legend><div id="periods" class="chips"></div></fieldset><div id="facets"></div></aside><section class="theaters"><div class="paneHead"><h2>影城列表</h2><small id="matchSummary"></small></div><div id="results"></div></section><section class="mapBox" aria-label="影城地圖"><label class="mapSearch search"><span aria-hidden="true">⌕</span><input type="search" id="findCinema" aria-label="搜尋影城、品牌、縣市" placeholder="搜尋影城、品牌、縣市"></label><div id="tiles" aria-label="臺灣影城互動地圖"></div><button id="fit" title="顯示符合條件的所有影城">⌖ 全部影城</button><div class="mapNotice" hidden></div></section></div><p class="mapNote"><time id="mapClock"></time>　<span id="mapUpdated"></span>　<a href="https://www.vscinemas.com.tw/ShowTimes/" target="_blank" rel="noopener">威秀官方時刻表</a>　<a class="manualRefresh" href="https://github.com/Tachibakakeru/Animovieinfo-site/actions/workflows/pages.yml" target="_blank" rel="noopener">手動更新場次 ↗</a></p>';
+    '<div class="mapHeading"><h1 id="mapTitle"></h1></div><div class="mapShell"><aside class="filterPane"><div class="paneHead"><h2>篩選場次</h2><button id="clear">重設</button></div><fieldset><legend>放映日期</legend><div id="dayBtns" class="chips"></div></fieldset><label class="field">電影<select id="pickFilm"></select></label><fieldset><legend>開始時間 <output id="fromValue">00:00 起</output></legend><input type="range" id="from" aria-label="場次開始時間" min="0" max="1439" step="1" value="0"><button class="liveToggle" id="liveTime" aria-pressed="false">從現在起</button></fieldset><fieldset><legend>快速時段</legend><div id="periods" class="chips"></div></fieldset><div id="facets"></div></aside><section class="theaters"><div class="paneHead"><h2>影城列表</h2><small id="matchSummary"></small></div><div id="results"></div></section><section class="mapBox" aria-label="影城地圖"><label class="mapSearch search"><span aria-hidden="true">⌕</span><input type="search" id="findCinema" aria-label="搜尋影城、品牌、縣市" placeholder="搜尋影城、品牌、縣市"></label><div id="tiles" aria-label="臺灣影城互動地圖"></div><button id="fit" title="顯示符合條件的所有影城">⌖ 全部影城</button><div class="mapNotice" hidden></div></section></div><p class="mapNote"><time id="mapClock"></time>　<span id="mapUpdated"></span>　<a href="https://www.vscinemas.com.tw/ShowTimes/" target="_blank" rel="noopener">威秀官方時刻表</a>　<a class="manualRefresh" href="https://github.com/Tachibakakeru/Animovieinfo-site/actions/workflows/pages.yml" target="_blank" rel="noopener">手動更新場次 ↗</a></p>';
+  $("#mapTitle").textContent = sectionName + "場次地圖";
   $("#mapUpdated").textContent = "資料擷取 " + taipei(Date.parse(db.updatedAt)).slice(0, 16).replace("T", " ");
   const dates = () =>
     [
@@ -54,7 +61,7 @@ export function setupMap(db) {
             .toISOString()
             .slice(0, 10),
         ),
-        ...db.sessions.map((s) => s.date),
+        ...byDate.keys(),
       ]),
     ].sort();
   function btn(type, value, label, on) {
@@ -100,7 +107,8 @@ export function setupMap(db) {
     );
   }
   function render(fit = true) {
-    const sessions = db.sessions.filter((s) => matches(s));
+    const scheduled = byDate.get(day) || [];
+    const sessions = scheduled.filter((s) => matches(s));
     const grouped = new Map();
     sessions.forEach((s) => {
       if (!grouped.has(s.cinemaId)) grouped.set(s.cinemaId, []);
@@ -131,13 +139,10 @@ export function setupMap(db) {
       )
       .join("");
     const filmCount = new Map();
-    db.sessions
-      .filter((s) => s.date === day)
-      .forEach((s) =>
-        filmCount.set(s.movieId, 1 + (filmCount.get(s.movieId) || 0)),
-      );
+    for (const s of scheduled)
+      filmCount.set(s.movieId, 1 + (filmCount.get(s.movieId) || 0));
     $("#pickFilm").innerHTML =
-      '<option value="">全部電影（' +
+      '<option value="">全部' + sectionName + '（' +
       [...filmCount.values()].reduce((a, b) => a + b, 0) +
       " 場）</option>" +
       db.movies
@@ -166,7 +171,7 @@ export function setupMap(db) {
     $("#facets").innerHTML = Object.entries(facets)
       .map(([key, label]) => {
         const counts = new Map();
-        db.sessions
+        scheduled
           .filter((s) => matches(s, key))
           .forEach((s) => {
             const val =

@@ -1,4 +1,4 @@
-"""Update the Pages snapshot using publicly displayed Taiwanese animation listings."""
+"""Update the Pages snapshot using publicly displayed Taiwanese cinema listings."""
 import hashlib
 import json
 import re
@@ -65,21 +65,36 @@ def request(url, *, timeout=25, attempts=3):
             time.sleep(2 ** attempt)
 
 
-def soup(url):
-    return BeautifulSoup(request(url), "html.parser", from_encoding="utf-8")
+def soup(url, **options):
+    return BeautifulSoup(request(url, **options), "html.parser", from_encoding="utf-8")
 
 
 def key(title):
     return re.sub(r"[^\w]", "", unicodedata.normalize("NFKC", title).casefold()).replace("十週年", "10週年").replace("神祕", "神秘")
 
 
-def movie(title, release, poster, source, genres=None):
+def film_kind(genres):
+    labels = {label.strip().casefold() for label in genres if label.strip()}
+    if any("動畫" in label or label == "animation" for label in labels):
+        return "anime"
+    if not labels - {"其他", "其他類型", "未分類", "未標示", "other", "-", "--", "無"}:
+        return None
+    if labels & {"concert", "livestream", "sport", "sports"} or any(
+        word in label for label in labels for word in ("演唱會", "直播", "賽事")
+    ):
+        return None
+    return "movies"
+
+
+def movie(title, release, poster, source, genres=None, kind="anime"):
     date.fromisoformat(release)
     slug = aliases.get(key(title), key(title))
+    if kind == "movies":
+        slug = "movies:" + slug
     mid = hashlib.sha256(slug.encode()).hexdigest()[:12]
     if mid not in movies:
         movies[mid] = dict(id=mid, title=title, releaseDate=release, posterSource=web_url(poster),
-                           sourceUrl=web_url(source), genres=genres or ["動畫"], runtime=None,
+                           sourceUrl=web_url(source), genres=genres or ["動畫"], kind=kind, runtime=None,
                            description=NOTES.get(title, ""), poster="")
     return movies[mid]
 
@@ -140,20 +155,29 @@ def century():
         seen = set()
         for row in rows:
             label = row.select_one(".mls_left_c_t")
-            if not label or "動畫" not in label.get_text():
+            if not label:
+                continue
+            genres = re.split("[,、，/]", re.split("[:：]", label.get_text(strip=True), 1)[-1])
+            kind = film_kind(genres)
+            date_label = row.select_one(".mls_left_c_d")
+            release = DATE.search(date_label.get_text()) if date_label else None
+            if not kind or not release:
                 continue
             url = urljoin(base, row.a["href"])
             if url in seen:
                 continue
             seen.add(url)
-            page = soup(url)
             title = row.select_one(".mls_left_c_fc").get_text(strip=True)
-            release = DATE.search(row.select_one(".mls_left_c_d").get_text()).group()
-            genres = re.split("[,、，]", re.split("[:：]", label.get_text(strip=True), 1)[-1])
             poster = urljoin(base, row.select_one(".mls_left_i img")["src"])
-            m = movie(title, release, poster, url, genres)
+            m = movie(title, release[0], poster, url, genres, kind)
             m.update(sourceUrl=url, genres=genres, posterSource=poster, posterCreditUrl=url)
-            metadata = page.select_one(".movie_news_cts").get_text(" ", strip=True)
+            try:
+                page = soup(url, timeout=12, attempts=2)
+            except OSError as exc:
+                print(f"Century Asia film details unavailable at {url}: {exc}", file=sys.stderr)
+                continue
+            details = page.select_one(".movie_news_cts")
+            metadata = details.get_text(" ", strip=True) if details else ""
             duration = re.search(r"片長：\s*([1-9]\d*)\s*分鐘", metadata)
             if duration:
                 m["runtime"] = int(duration[1])
@@ -186,24 +210,30 @@ def chin_chin():
         raise ValueError("Cannot read Chin Chin's programme")
     links = {urljoin(CHIN, a["href"]): None for a in listing if "product_detail" in a.get("href", "")}
     for row in items:
-        tag = row.select_one(".movie_tag")
-        if tag and "動畫" in tag.get_text():
-            links[urljoin(CHIN, row.select_one(".poster-img")["href"])] = row
+        poster_link = row.select_one(".poster-img[href]")
+        if poster_link:
+            links[urljoin(CHIN, poster_link["href"])] = row
     for url, row in links.items():
-        page = soup(url)
+        try:
+            page = soup(url, timeout=12, attempts=2)
+        except OSError as exc:
+            print(f"Chin Chin film details unavailable at {url}: {exc}", file=sys.stderr)
+            continue
         fields = page.select_one(".movie_detail")
         if not fields:
-            raise ValueError(f"Cannot read movie details at {url}")
-        genres = re.search(r"類型：\s*(.+?)\s*片長：", fields.get_text(" ", strip=True))
-        if not genres or "動畫" not in genres[1]:
+            continue
+        genre_field = re.search(r"類型：\s*(.+?)\s*片長：", fields.get_text(" ", strip=True))
+        genres = re.split(r"[、,，/]+", genre_field[1].strip()) if genre_field else []
+        kind = film_kind(genres)
+        if not kind:
             continue
         title = page.select_one(".ch_title").get_text(strip=True)
         release = DATE.search(fields.get_text())
         if not release:
             continue
         poster = urljoin(CHIN, page.select_one(".ipbox_detail_bpic img")["src"])
-        m = movie(title, release[0], poster, url)
-        m.update(releaseDate=release[0], sourceUrl=url, genres=re.split(r"[、,，/]+", genres[1].strip()), posterSource=poster, posterCreditUrl=url)
+        m = movie(title, release[0], poster, url, genres, kind)
+        m.update(releaseDate=release[0], sourceUrl=url, genres=genres, posterSource=poster, posterCreditUrl=url)
         length = re.search(r"片長：\s*([1-9]\d*)\s*分鐘", fields.get_text(" ", strip=True))
         if length:
             m["runtime"] = int(length[1])
@@ -232,14 +262,24 @@ def ambassador():
                   if p["active"] and p.get("latitude") and "國賓" in p["location_name"]}
     until = (date.fromisoformat(TODAY) + timedelta(days=14)).isoformat()
     def fetch(link):
-        return soup(urljoin(AMBASSADOR, link["href"]))
+        url = urljoin(AMBASSADOR, link["href"])
+        try:
+            return soup(url, timeout=12, attempts=2)
+        except OSError as exc:
+            print(f"Ambassador film details unavailable at {url}: {exc}", file=sys.stderr)
+            return None
 
-    # Two concurrent read-only requests keep the chain-wide detail scan bounded.
+    jobs = []
+    # Two concurrent read-only requests keep the chain-wide scan bounded.
     with ThreadPoolExecutor(max_workers=2) as pool:
         for link, page in zip(links, pool.map(fetch, links)):
+            if page is None:
+                continue
             fields = page.select("#movie-info .note")
             genres = next((el.get_text(strip=True).partition("：")[2] for el in fields if "影片類型：" in el.get_text()), "")
-            if "動畫" not in genres:
+            genres = re.split(r"[、,，/]+", genres)
+            kind = film_kind(genres)
+            if not kind:
                 continue
             raw_date = next((el.get_text(strip=True).partition("：")[2] for el in fields if "上映日期：" in el.get_text()), "")
             if not DATE.fullmatch(raw_date.replace("/", "-")):
@@ -247,7 +287,16 @@ def ambassador():
             url = urljoin(AMBASSADOR, link["href"])
             title = re.sub(r"^[（(][^）)]*(?:特別場|VISION)[）)]", "", link.get_text(strip=True))
             art = link.find_previous("a", class_="poster").img["src"]
-            m = movie(title, raw_date.replace("/", "-"), urljoin(AMBASSADOR,art), url)
+            m = movie(title, raw_date.replace("/", "-"), urljoin(AMBASSADOR, art), url, genres, kind)
+            english = link.find_parent("h6")
+            if english and (subtitle := english.find_next_sibling()):
+                if subtitle.name == "p":
+                    m.setdefault("originalTitle", subtitle.get_text(strip=True))
+            length = next((re.search(r"[1-9]\d*", el.get_text(strip=True)) for el in fields
+                           if "片長" in el.get_text() or "片　長" in el.get_text()), None)
+            if length:
+                m.setdefault("runtime", int(length[0]))
+            m.setdefault("posterCreditUrl", url)
             bg = page.select_one(".movie-img[style]")
             if bg:
                 match = re.search(r"url\(['\"]?(https://[^)'\"]+)", bg["style"])
@@ -256,37 +305,50 @@ def ambassador():
             selections = page.select("#search-bar-page ul.scrollbar a[href*='MovieContent']")
             dates = {urljoin(AMBASSADOR,a["href"]) for a in selections
                      if TODAY <= parse_qs(urlsplit(a["href"]).query).get("DT", [""])[0].replace("/", "-") <= until}
-            for detail in sorted(dates | {url}):
-                dated_page = page if detail == url else soup(detail)
-                # Theater links always target today's theater page, even on a future movie schedule.
-                chosen = dated_page.select_one("#search-bar-page .has-submenu > a[href*='MovieContent']")
-                if not chosen:
+            jobs.extend((m, detail, page if detail == url else None) for detail in sorted(dates | {url}))
+
+    def fetch_date(job):
+        m, detail, page = job
+        if page is None:
+            try:
+                page = soup(detail, timeout=10, attempts=1)
+            except OSError as exc:
+                print(f"Ambassador dated schedule unavailable at {detail}: {exc}", file=sys.stderr)
+        return m, detail, page
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for m, detail, dated_page in pool.map(fetch_date, jobs):
+            if dated_page is None:
+                continue
+            # Theater links always target today's theater page, even on a future movie schedule.
+            chosen = dated_page.select_one("#search-bar-page .has-submenu > a[href*='MovieContent']")
+            if not chosen:
+                continue
+            selected_date = re.search(r"\d{4}/\d{2}/\d{2}", chosen.get_text(strip=True))
+            if not selected_date or selected_date[0] != parse_qs(urlsplit(detail).query).get("DT", [""])[0]:
+                continue
+            day = selected_date[0].replace("/", "-")
+            for box in dated_page.select(".theater-list .theater-box"):
+                a = box.select_one("h3 a[href*='Showtime']")
+                if not a:
                     continue
-                selected_date = re.search(r"\d{4}/\d{2}/\d{2}", chosen.get_text(strip=True))
-                if not selected_date or selected_date[0] != parse_qs(urlsplit(detail).query)["DT"][0]:
+                source = urljoin(AMBASSADOR, a["href"])
+                params = parse_qs(urlsplit(source).query)
+                place = cinema_map.get(params["ID"][0])
+                if not place:
                     continue
-                day = selected_date[0].replace("/", "-")
-                for box in dated_page.select(".theater-list .theater-box"):
-                    a = box.select_one("h3 a[href*='Showtime']")
-                    if not a:
-                        continue
-                    source = urljoin(AMBASSADOR, a["href"])
-                    params = parse_qs(urlsplit(source).query)
-                    place = cinema_map.get(params["ID"][0])
-                    if not place:
-                        continue
-                    cid = "ref-" + str(place["id"])
-                    cinemas[cid] = dict(id=cid,name=a.get_text(strip=True), city=place["city"].replace("台","臺"),
-                                        brand="國賓影城", address=place["address"], lat=place["latitude"], lng=place["longitude"],
-                                        sourceUrl=source.split("&DT=")[0])
-                    for group in box.select("ul.seat-list"):
-                        version = group.find_previous_sibling(class_="tag-seat")
-                        match = re.match(r"[（(]([^）)]+)", version.get_text(strip=True)) if version else None
-                        for clock in group.select("h6"):
-                            room = clock.find_next_sibling("p")
-                            label = room.select_one(".info") if room else None
-                            session(m,cid,day,clock.get_text(strip=True),match[1] if match else "",detail,
-                                    label.get_text(strip=True) if label else "")
+                cid = "ref-" + str(place["id"])
+                cinemas[cid] = dict(id=cid,name=a.get_text(strip=True), city=place["city"].replace("台","臺"),
+                                    brand="國賓影城", address=place["address"], lat=place["latitude"], lng=place["longitude"],
+                                    sourceUrl=source.split("&DT=")[0])
+                for group in box.select("ul.seat-list"):
+                    version = group.find_previous_sibling(class_="tag-seat")
+                    match = re.match(r"[（(]([^）)]+)", version.get_text(strip=True)) if version else None
+                    for clock in group.select("h6"):
+                        room = clock.find_next_sibling("p")
+                        label = room.select_one(".info") if room else None
+                        session(m,cid,day,clock.get_text(strip=True),match[1] if match else "",detail,
+                                label.get_text(strip=True) if label else "")
     return master
 
 
@@ -294,24 +356,38 @@ def showtimes_cinemas(master):
     host = "https://www.showtimes.com.tw"
     feed = json.loads(request("https://capi.showtimes.com.tw/4/app/bootstrap"))["payload"]
     programs = {}
-    known = {key(m["title"]): m for m in movies.values()}
+    known = {(m["kind"], aliases.get(key(m["title"]), key(m["title"]))): m for m in movies.values()}
+    genre_labels = {
+        "action": "動作", "adventure": "冒險", "animation": "動畫", "biography": "傳記",
+        "comedy": "喜劇", "crime": "犯罪", "documentary": "紀錄片", "domestic": "國片",
+        "drama": "劇情", "family": "家庭", "fantasy": "奇幻", "history": "歷史",
+        "horror": "恐怖", "music": "音樂", "mystery": "懸疑", "romance": "愛情",
+        "science fiction": "科幻", "thriller": "驚悚", "war": "戰爭",
+    }
     for item in feed["programs"]:
         # Language and special-event variants carry separate programme IDs.
         title = re.sub(r"\s*(?:[（(](?:國語|日語|英語)版[）)]|粉絲特典場|特別場)$", "", item["name"]).strip()
         canonical = aliases.get(key(title), key(title))
-        m = known.get(canonical)
-        if not m and "animation" not in (item.get("genres") or []):
+        genres = item.get("genres") or []
+        kind = film_kind(genres)
+        if ("anime", canonical) in known:
+            kind = "anime"
+        if not kind:
             continue
+        m = known.get((kind, canonical))
         if not m:
             release = (item.get("availableAt") or "")[:10]
             if not DATE.fullmatch(release):
                 continue
             url = f"{host}/programs/{item['id']}/"
             poster = (item.get("coverImagePortrait") or {}).get("url")
-            m = movie(title, release, poster, url)
-            m.update(originalTitle=item.get("nameAlternative"), runtime=(item.get("duration") or 0) // 60,
-                     posterCreditUrl=url, director="、".join((item.get("meta") or {}).get("directors") or []))
-            known[canonical] = m
+            translated = [genre_labels.get(g, g) for g in genres]
+            m = movie(title, release, poster, url, translated, kind)
+            known[kind, canonical] = m
+        m["originalTitle"] = m.get("originalTitle") or item.get("nameAlternative")
+        m["runtime"] = m.get("runtime") or (item.get("duration") or 0) // 60
+        m["director"] = m.get("director") or "、".join((item.get("meta") or {}).get("directors") or [])
+        m["posterCreditUrl"] = m.get("posterCreditUrl") or m["sourceUrl"]
         programs[item["id"]] = m
 
     locations = {str(p["source_location_code"]): p for p in master["locations"]
@@ -365,7 +441,9 @@ def atmovies_chains(master):
                  "https://www.unicornpopcorn.com.tw/ForVsWeb/upload/film/film_20261028024.jpg",
                  "https://www.vscinemas.com.tw/VsWeb/film/detail.aspx?id=9074")
     dawn.update(runtime=119, director="小島正幸", description="為了尋找母親，莉可與雷古、娜娜奇來到深界第五層，在那裡遇見黎明卿與他的女兒普魯修卡。", posterCreditUrl=dawn["sourceUrl"])
-    films = {key(m["title"]):m for m in movies.values()}
+    films = {key(m["title"]): m for m in movies.values()}
+    # Confirmed animation takes precedence if a source gives a title a conflicting category.
+    films.update({key(m["title"]): m for m in movies.values() if m["kind"] == "anime"})
     for alias, canonical in aliases.items():
         if canonical in films:
             films[alias] = films[canonical]
@@ -381,7 +459,11 @@ def atmovies_chains(master):
         raise ValueError("Cannot map Vieshow branches in the AtMovies directory")
     def fetch_branch(job):
         place, base = job
-        current = soup(base)
+        try:
+            current = soup(base, timeout=12, attempts=2)
+        except OSError as exc:
+            print(f"AtMovies cinema schedule unavailable at {base}: {exc}", file=sys.stderr)
+            return place, []
         path = urlsplit(base).path
         dates = {}
         for link in current.select("a[href]"):
@@ -393,7 +475,7 @@ def atmovies_chains(master):
         pages = [(None, base, current)]
         for day, url in sorted(dates.items()):
             try:
-                page = soup(url)
+                page = soup(url, timeout=12, attempts=2)
             except OSError as exc:
                 print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
                 continue
@@ -437,14 +519,15 @@ def atmovies_chains(master):
 
 
 def previous_official_sessions(url):
-    try:
-        previous = json.loads((SITE / "data.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    titles = {m["id"]: m["title"] for m in previous["movies"]}
-    for row in previous["sessions"]:
-        if row["sourceUrl"] == url and row["date"] >= TODAY and row["cinemaId"] in cinemas:
-            yield titles[row["movieId"]], row["cinemaId"], row["date"], row["time"], row["version"], url
+    for name in ("data.json", "movies-data.json"):
+        try:
+            previous = json.loads((SITE / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        titles = {m["id"]: m["title"] for m in previous["movies"]}
+        for row in previous["sessions"]:
+            if row["sourceUrl"] == url and row["date"] >= TODAY and row["cinemaId"] in cinemas:
+                yield titles[row["movieId"]], row["cinemaId"], row["date"], row["time"], row["version"], url
 
 
 def shin_kong_sessions():
@@ -558,6 +641,7 @@ def vieshow_labels():
 
 def enrich_screenings():
     film_ids = {key(m["title"]): mid for mid, m in movies.items()}
+    film_ids.update({key(m["title"]): mid for mid, m in movies.items() if m["kind"] == "anime"})
     labels = {}
     for source in (shin_kong_sessions, miranew_sessions, vieshow_labels):
         for title, cid, day, clock, label, url in source():
@@ -585,36 +669,63 @@ def enrich_screenings():
 
 
 def main():
+    print("Reading public animation catalogue")
     upstream_time = reference()
+    print("Reading Century Asia and Chin Chin programmes")
     century()
     chin_chin()
+    print("Reading Ambassador and ShowTimes programmes")
     master = ambassador()
     showtimes_cinemas(master)
+    print("Reading AtMovies dated schedules")
     atmovies_chains(master)
+    print("Verifying official screening formats")
     enrich_screenings()
-    active = {s["movieId"] for s in screenings.values() if s["date"] >= TODAY}
-    recent = {s["movieId"] for s in screenings.values()}
-    selected = [m for m in movies.values() if m["releaseDate"] > TODAY or m["id"] in recent]
+    updated = datetime.now(TZ).isoformat(timespec="seconds")
+    animation_keys = {
+        aliases.get(key(m["title"]), key(m["title"]))
+        for m in movies.values() if m["kind"] == "anime"
+    }
+    anime = {mid for mid, m in movies.items() if m["kind"] == "anime"}
+    general = {
+        mid for mid, m in movies.items() if m["kind"] == "movies"
+        and aliases.get(key(m["title"]), key(m["title"])) not in animation_keys
+    }
+    sources = "國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、開眼電影網（新光、威秀及 MUVIE）"
+    snapshots = (
+        ("data.json", snapshot(anime, updated, sources + "、威秀影城、動畫電影上映地圖", BASE,
+                               referenceUpdatedAt=upstream_time)),
+        ("movies-data.json", snapshot(general, updated, sources, AT)),
+    )
+    for filename, data in snapshots:
+        dest = SITE / filename
+        temp = dest.with_suffix(".json.tmp")
+        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temp.replace(dest)
+        print(f'{filename}: {len(data["movies"])} movies, {len(data["cinemas"])} cinemas, {len(data["sessions"])} sessions')
+
+
+def snapshot(ids, updated, source_name, source_url, **extra):
+    sessions = sorted((s for s in screenings.values() if s["movieId"] in ids),
+                      key=lambda s: (s["date"], s["time"], s["cinemaId"], s["movieId"]))
+    active = {s["movieId"] for s in sessions if s["date"] >= TODAY}
+    recent = {s["movieId"] for s in sessions}
+    selected = [m for mid, m in movies.items() if mid in ids
+                and (m["releaseDate"] >= TODAY or mid in recent)]
     for m in selected:
-        m["status"] = "upcoming" if m["releaseDate"] > TODAY else ("now" if m["id"] in active else "past")
+        m["status"] = "upcoming" if m["releaseDate"] > TODAY else ("now" if m["id"] in active or m["releaseDate"] == TODAY else "past")
         if not m["description"]:
             m["description"] = f'《{m["title"]}》的臺灣上映日期是 {m["releaseDate"]}。'
         m["poster"] = m["posterSource"]
         if m.get("backdropSource"):
             m["backdrop"] = m["backdropSource"]
     selected.sort(key=lambda m: (m["status"] != "now", m["releaseDate"], m["title"]))
-    sessions = sorted(screenings.values(), key=lambda s: (s["date"], s["time"], s["cinemaId"], s["movieId"]))
     used = {s["cinemaId"] for s in sessions}
-    assert selected and all(s["movieId"] in movies and s["cinemaId"] in cinemas for s in sessions)
+    assert selected and sessions and used <= cinemas.keys()
+    assert recent <= {m["id"] for m in selected}
     assert all(m["sourceUrl"] and m["releaseDate"] for m in selected)
-    out = dict(updatedAt=datetime.now(TZ).isoformat(timespec="seconds"), referenceUpdatedAt=upstream_time,
-               sourceName="國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、威秀影城、開眼電影網（新光、威秀及 MUVIE）、動畫電影上映地圖", sourceUrl=BASE,
-               movies=selected, cinemas=[c for cid,c in cinemas.items() if cid in used], sessions=sessions)
-    dest = SITE / "data.json"
-    temp = dest.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temp.replace(dest)
-    print(f'{len(selected)} movies, {len(used)} cinemas, {len(sessions)} sessions')
+    return dict(updatedAt=updated, sourceName=source_name, sourceUrl=source_url, **extra,
+                movies=selected, cinemas=[c for cid, c in cinemas.items() if cid in used], sessions=sessions)
 
 
 if __name__ == "__main__":

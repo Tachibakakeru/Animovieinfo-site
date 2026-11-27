@@ -237,7 +237,7 @@ select:focus-visible {
   padding: 11px 17px;
   border-radius: 8px;
 }
-.cta span,
+.cta span[aria-hidden="true"],
 .mapLink span {
   font-size: 18px;
 }
@@ -580,4 +580,51 @@ html[data-theme="dark"] #themeToggle .moon {
   .logo { width: 30px; height: 30px; }
   .logo::before, .logo::after { left: 5px; }
   #themeToggle { padding-inline: 6px; font-size: 12px; }
+}
+
+/* The two catalogues share display preferences, with separate page navigation. */
+.sectionNav {
+  height: auto;
+  margin-right: auto;
+  margin-left: clamp(18px, 4vw, 56px);
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ground);
+}
+.sectionNav a {
+  padding: 7px 15px;
+  border-radius: 8px;
+  transition: background-color 180ms, color 180ms;
+}
+.sectionNav a[aria-current="page"] {
+  background: var(--link);
+  color: var(--surface);
+}
+[data-section="movies"] .hero::before {
+  background: radial-gradient(ellipse at 77% 0%, #3b60a2 0, transparent 57%),
+    linear-gradient(130deg, #08182e, #1b335e 65%, #243964);
+}
+[data-section="movies"] .hero::after {
+  background: linear-gradient(90deg, #06132799, transparent 75%);
+}
+.noPoster {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: 12px;
+  color: var(--muted);
+  background: var(--ground);
+}
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
+@media (max-width: 620px) {
+  .sectionNav { margin-left: 0; }
+  .sectionNav a { padding: 6px 8px; }
+}
+@media (max-width: 410px) {
+  .head { height: auto; min-height: 60px; flex-wrap: wrap; gap: 4px 10px; padding-block: 8px; }
+  .viewNav { min-height: 30px; margin-left: auto; }
 }

@@ -4,30 +4,36 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#103f75" />
-    <title>映藍 ANIMOVIE｜動畫上映情報</title>
+    <title>映藍｜動畫上映情報</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%231550af'/%3E%3Cpath d='m17 11 20 13-20 13z' fill='white'/%3E%3C/svg%3E"
     />
     <script>
+      if (new URLSearchParams(location.search).get("section") === "movies")
+        document.documentElement.dataset.section = "movies";
       try {
         if (localStorage.getItem("animovie-theme") === "dark")
           document.documentElement.dataset.theme = "dark";
       } catch {}
     </script>
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./style.css?v=cloud-flight" />
-    <link rel="stylesheet" href="./views.css?v=manual-refresh" />
+    <link rel="stylesheet" href="./style.css?v=cinema-sections" />
+    <link rel="stylesheet" href="./views.css?v=cinema-sections" />
   </head>
   <body>
     <header>
       <div class="head wrap">
         <a class="identity" href="#films" aria-label="映藍首頁"
           ><span class="logo" aria-hidden="true">▶</span><strong>映藍</strong
-          ><i></i><b>ANIMOVIE</b></a
+          ><i></i><b>CINEMA</b></a
         >
-        <nav aria-label="主選單">
-          <a href="#films" id="filmsNav" class="active">電影總覽</a
+        <nav class="sectionNav" aria-label="選擇專區">
+          <a href="./#films" id="animeSection" aria-current="page">動畫</a>
+          <a href="./?section=movies#films" id="moviesSection">電影</a>
+        </nav>
+        <nav class="viewNav" aria-label="專區導覽">
+          <a href="#films" id="filmsNav" class="active">動畫片單</a
           ><a href="#map" id="mapNav">場次地圖</a>
           <button id="themeToggle" type="button">
             <svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
@@ -49,7 +55,7 @@
           <p class="intro">
             從上映日到下一場放映，找到你想在大銀幕相遇的動畫。
           </p>
-          <a class="cta" href="#collection">探索電影片單 <span>↓</span></a>
+          <a class="cta" href="#collection"><span class="ctaLabel">探索動畫片單</span> <span aria-hidden="true">↓</span></a>
         </div>
         <div class="clock">
           <div class="clockLabel"><i></i> TAIPEI TIME <small>UTC+8</small></div>
@@ -64,7 +70,7 @@
         <div class="sectionHeading">
           <div>
             <p class="eyebrow"><i></i> FILM INDEX</p>
-            <h2>電影片單</h2>
+            <h2 id="collectionTitle">動畫片單</h2>
           </div>
           <a href="#map" class="mapLink">場次地圖 <span>↗</span></a>
         </div>
@@ -91,7 +97,7 @@
     </main>
     <main id="mapPage" hidden></main>
     <footer class="wrap">
-      <strong>映藍 <small>ANIMOVIE</small></strong>
+      <strong>映藍 <small>CINEMA</small></strong>
       <details class="sources">
         <summary>資料來源與版權</summary>
         <p id="sourceText"></p>
@@ -113,6 +119,6 @@
       <div id="detailBody"></div>
     </dialog>
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=manual-refresh"></script>
+    <script type="module" src="./app.js?v=cinema-sections"></script>
   </body>
 </html>
