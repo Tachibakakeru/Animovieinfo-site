@@ -18,7 +18,7 @@
       } catch {}
     </script>
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./style.css?v=cinema-sections" />
+    <link rel="stylesheet" href="./style.css?v=back-to-top" />
     <link rel="stylesheet" href="./views.css?v=cinema-sections" />
   </head>
   <body>
@@ -114,11 +114,14 @@
       <span id="dataStamp"></span>
       <a class="manualRefresh" href="https://github.com/Tachibakakeru/Animovieinfo-site/actions/workflows/pages.yml" target="_blank" rel="noopener">手動更新場次 ↗</a>
     </footer>
+    <button type="button" id="backToTop" aria-label="回到頁首" title="回到頁首" hidden>
+      <span aria-hidden="true">↑</span>
+    </button>
     <dialog id="detail">
       <button class="close" aria-label="關閉電影詳情">×</button>
       <div id="detailBody"></div>
     </dialog>
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=cinema-sections"></script>
+    <script type="module" src="./app.js?v=back-to-top"></script>
   </body>
 </html>

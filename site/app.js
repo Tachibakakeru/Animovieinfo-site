@@ -299,6 +299,17 @@ for (const evt of ["wheel", "touchstart", "pointerdown", "keydown"])
     },
     { passive: true },
   );
+const backToTop = $("#backToTop");
+function updateBackToTop() {
+  backToTop.hidden = $("#films").hidden || scrollY < 360;
+}
+window.addEventListener("scroll", updateBackToTop, { passive: true });
+window.addEventListener("pageshow", updateBackToTop);
+backToTop.onclick = () => {
+  $(".identity").focus({ preventScroll: true });
+  glideTo(0);
+};
+
 async function fade(el, enter, duration) {
   if (!fullMotion()) return;
   const frames = [
@@ -332,6 +343,7 @@ async function route(initial = false) {
   $("#films").hidden = mapping;
   $("#mapPage").hidden = !mapping;
   document.body.classList.toggle("mapView", mapping);
+  updateBackToTop();
   $("#filmsNav").classList.toggle("active", !mapping);
   $("#mapNav").classList.toggle("active", mapping);
   $(mapping ? "#mapNav" : "#filmsNav").setAttribute("aria-current", "page");

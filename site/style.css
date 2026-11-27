@@ -628,3 +628,27 @@ html[data-theme="dark"] #themeToggle .moon {
   .head { height: auto; min-height: 60px; flex-wrap: wrap; gap: 4px 10px; padding-block: 8px; }
   .viewNav { min-height: 30px; margin-left: auto; }
 }
+
+#backToTop {
+  position: fixed;
+  z-index: 10;
+  right: calc(clamp(14px, 3vw, 28px) + env(safe-area-inset-right));
+  bottom: calc(clamp(14px, 3vw, 28px) + env(safe-area-inset-bottom));
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--link);
+  box-shadow: 0 5px 18px #0b25423d;
+  font: 700 26px/1 system-ui, sans-serif;
+}
+#backToTop:not([hidden]) {
+  display: grid;
+  place-items: center;
+}
+#backToTop:hover {
+  background: var(--link);
+  color: var(--surface);
+}
