@@ -6,6 +6,7 @@ import sys
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urljoin, urlsplit, urlunsplit
@@ -420,7 +421,7 @@ def showtimes_cinemas(master):
                     (event.get("meta") or {}).get("format"), url, rooms.get(event["venueId"], ""))
 
 
-def atmovies_chains(master):
+def chain_branch_key(name):
     # The directory and the location catalogue use different branch names.
     alternate = {"台中老虎城威秀": "MUVIE CINEMAS 台中TIGER CITY",
                  "林口三井OUTLET威秀影城": "林口MITSUI OUTLET PARK威秀影城",
@@ -428,11 +429,13 @@ def atmovies_chains(master):
                  "台北新光影城": "新光影城台北獅子林", "台北天母新光影城": "新光影城台北天母",
                  "桃園新光影城": "新光影城桃園青埔", "台中新光影城": "新光影城台中中港",
                  "台南新光影城": "新光影城台南西門"}
+    return key(alternate.get(name, name).removesuffix("影城").replace("臺", "台"))
+
+
+def atmovies_chains(master):
     areas = {"02": "02", "033": "03", "035": "35", "037": "37", "038": "38",
              "044": "04", "066": "06", "077": "07"}
-    def branch_key(name):
-        return key(alternate.get(name, name).removesuffix("影城"))
-    branches = {branch_key(p["location_name"]):p for p in master["locations"]
+    branches = {chain_branch_key(p["location_name"]):p for p in master["locations"]
                 if p["active"] and p["latitude"] and any(t in p["location_name"] for t in ("威秀", "MUVIE", "新光"))}
     menu = request(AT).decode("utf-8")
     choices = re.findall(r"""new Option\("([^"]*(?:威秀|MUVIE|新光)[^"]*)"\);\s*NewOpt\[\d+\].value = '(\w+)'""", menu)
@@ -451,7 +454,7 @@ def atmovies_chains(master):
     yesterday = (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
     jobs = []
     for name, code in choices:
-        place = branches.get(branch_key(name))
+        place = branches.get(chain_branch_key(name))
         area = next((area for prefix,area in areas.items() if code[1:].startswith(prefix)), None)
         if place and area:
             jobs.append((place, AT + f"{code}/a{area}/"))
@@ -487,6 +490,9 @@ def atmovies_chains(master):
             cid = "ref-" + str(place["id"])
             brand = "新光影城" if "新光" in place["location_name"] else "威秀影城"
             official = "https://www.skcinemas.com/sessions" if brand == "新光影城" else "https://www.vscinemas.com.tw/ShowTimes/"
+            cinemas.setdefault(cid, dict(id=cid, name=place["location_name"], city=place["city"].replace("台","臺"),
+                                         brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
+                                         sourceUrl=official))
             for expected_date, source, page in pages:
                 heading = next((h.get_text(strip=True) for h in page.select("h3")
                                 if re.match(r"^\d{4}/\d{2}/\d{2}",h.get_text(strip=True))), "")
@@ -518,16 +524,67 @@ def atmovies_chains(master):
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
 
 
+@lru_cache(maxsize=2)
+def previous_snapshot(name):
+    try:
+        return json.loads(request("https://tachibakakeru.github.io/Animovieinfo-site/" + name,
+                                  timeout=10, attempts=1))
+    except (OSError, ValueError):
+        return None
+
+
 def previous_official_sessions(url):
     for name in ("data.json", "movies-data.json"):
+        candidates = [previous_snapshot(name)]
         try:
-            previous = json.loads((SITE / name).read_text(encoding="utf-8"))
+            candidates.append(json.loads((SITE / name).read_text(encoding="utf-8")))
         except (OSError, ValueError):
+            pass
+        for previous in sorted(filter(None, candidates), key=lambda data: data["updatedAt"], reverse=True):
+            titles = {m["id"]: m["title"] for m in previous["movies"]}
+            rows = [row for row in previous["sessions"] if row["sourceUrl"] == url
+                    and row["date"] >= TODAY and row["cinemaId"] in cinemas]
+            if rows:
+                for row in rows:
+                    yield titles[row["movieId"]], row["cinemaId"], row["date"], row["time"], row["version"], url
+                break
+
+
+def magichour_sessions():
+    base = "https://showtimes.magichour.tw/"
+    api = base + "api/v1/showtimes/"
+    try:
+        index = json.loads(request(api + "index", timeout=12, attempts=1))["data"]
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"MAGIC HOUR index unavailable: {exc}", file=sys.stderr)
+        return
+    branches = {chain_branch_key(c["name"]): cid for cid, c in cinemas.items()
+                if c["brand"] in ("威秀影城", "新光影城")}
+    places = {c["id"]: branches.get(chain_branch_key(c["name"])) for c in index["cinemas"]
+              if c["brand"] in ("威秀", "新光")}
+    films = {key(m["title"]): m for m in movies.values()}
+    films.update({key(m["title"]): m for m in movies.values() if m["kind"] == "anime"})
+    by_id = {m["id"]: films.get(aliases.get(key(m["title"]), key(m["title"]))) for m in index["movies"]}
+    covered = {(s["cinemaId"], s["date"], movies[s["movieId"]]["kind"]) for s in screenings.values()}
+    latest = (date.fromisoformat(TODAY) + timedelta(days=14)).isoformat()
+    count = 0
+    for day in (item["date"] for item in index["dates"] if TODAY <= item["date"] <= latest):
+        if all((cid, day, kind) in covered for cid in filter(None, places.values()) for kind in ("anime", "movies")):
             continue
-        titles = {m["id"]: m["title"] for m in previous["movies"]}
-        for row in previous["sessions"]:
-            if row["sourceUrl"] == url and row["date"] >= TODAY and row["cinemaId"] in cinemas:
-                yield titles[row["movieId"]], row["cinemaId"], row["date"], row["time"], row["version"], url
+        try:
+            data = json.loads(request(api + "day?date=" + day, timeout=12, attempts=1))["data"]
+            if data["date"] != day:
+                continue
+            for place, film, minute, label, _ in data["sessions"]:
+                cid, m = places.get(place), by_id.get(film)
+                if not cid or not m or not 360 <= minute < 1440 or (cid, day, m["kind"]) in covered:
+                    continue
+                clock = f"{minute // 60:02d}:{minute % 60:02d}"
+                session(m, cid, day, clock, data["labels"][label][0], base + "cinema/" + place)
+                count += 1
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            print(f"MAGIC HOUR {day} unavailable: {exc}", file=sys.stderr)
+    print(f"MAGIC HOUR added {count} dated sessions")
 
 
 def shin_kong_sessions():
@@ -681,6 +738,7 @@ def main():
     atmovies_chains(master)
     print("Verifying official screening formats")
     enrich_screenings()
+    magichour_sessions()
     updated = datetime.now(TZ).isoformat(timespec="seconds")
     animation_keys = {
         aliases.get(key(m["title"]), key(m["title"]))
@@ -691,7 +749,7 @@ def main():
         mid for mid, m in movies.items() if m["kind"] == "movies"
         and aliases.get(key(m["title"]), key(m["title"])) not in animation_keys
     }
-    sources = "國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、開眼電影網（新光、威秀及 MUVIE）"
+    sources = "國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、開眼電影網（新光、威秀及 MUVIE）、MAGIC HOUR（補充時刻表）"
     snapshots = (
         ("data.json", snapshot(anime, updated, sources + "、威秀影城、動畫電影上映地圖", BASE,
                                referenceUpdatedAt=upstream_time)),
