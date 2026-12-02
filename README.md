@@ -13,7 +13,7 @@
 - 新光與美麗新依影片、分店、日期與開演時間匯入官方公開場次及版本。僅匯入能和已確認片目對應的場次。 [新光影城官網](https://www.skcinemas.com/Sessions/Sessions?cinemaId=1002) · [美麗新影城官網](https://www.miranewcinemas.com/Booking/Timetable)
 - 威秀、MUVIE 和新光的補充場次取自開眼所列的分店與日期。威秀 2026/11/20–24 另補本期從官網確認的三家柯南場次。每筆場次附來源，規格尚待確認時會標示「規格待核對」。 [開眼電影網](https://www.atmovies.com.tw/showtime/) · [威秀官方電影頁](https://www.vscinemas.com.tw/VsWeb/film/detail.aspx?id=9075)
 - 動畫片單、動畫補充場次及影城位置參考原始專案。 [動畫電影上映地圖](https://dandadany.github.io/anime_movie_screening/)
-- GitHub Actions 排定每三小時擷取及部署（台北時間 01:59、04:59、07:59、10:59、13:59、16:59、19:59、22:59）。一次擷取會更新兩個專區。實際執行可能延後。片單和場次地圖都顯示各自的資料擷取時間，更新失敗時保留前次部署。
+- GitHub Actions 排定每三小時擷取及部署（台北時間 02:07、05:07、08:07、11:07、14:07、17:07、20:07、23:07）。一次擷取會更新兩個專區。GitHub 排程可能延後。維護電腦的 Windows 工作排程器每 15 分鐘檢查這一輪是否已發布，主排程 15 分鐘後仍缺更新且 Actions 閒置時才補跑。片單和場次地圖都顯示各自的資料擷取時間，更新失敗時保留前次部署。
 
 ## 手動更新與排錯
 
