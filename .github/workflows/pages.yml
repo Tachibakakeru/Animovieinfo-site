@@ -8,6 +8,10 @@ on:
         description: Refresh listings before deployment
         type: boolean
         default: true
+      catchup:
+        description: Skip if the current scheduled slot is already published
+        type: boolean
+        default: false
   schedule:
     # Every three hours, at 02:07, 05:07, …, 23:07 in Taiwan.
     - cron: '7 0,3,6,9,12,15,18,21 * * *'
@@ -34,7 +38,7 @@ jobs:
           python-version: '3.12'
       - name: Check whether the scheduled slot is already published
         id: slot
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || inputs.catchup
         run: python scripts/scheduled_refresh.py --check >> "$GITHUB_OUTPUT"
       - name: Refresh public schedules
         if: (github.event_name != 'workflow_dispatch' || inputs.refresh) && steps.slot.outputs.refresh != 'false'

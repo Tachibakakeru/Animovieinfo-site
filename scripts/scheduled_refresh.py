@@ -58,7 +58,7 @@ def backup(start, dry_run):
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     token = dict(line.split("=", 1) for line in helper.stdout.splitlines() if "=" in line)["password"]
-    runs = get_json(WORKFLOW + "/runs?branch=main&per_page=15", token)["workflow_runs"]
+    runs = get_json(WORKFLOW + "/runs?per_page=15", token)["workflow_runs"]
     active = [run["id"] for run in runs if run["status"] != "completed"]
     if active or fresh(start):
         return f"Refresh already active or published. Active run IDs: {active}"
@@ -66,7 +66,7 @@ def backup(start, dry_run):
         return "Would dispatch missing slot"
     request = Request(
         WORKFLOW + "/dispatches",
-        data=json.dumps({"ref": "main", "inputs": {"refresh": True}}).encode(),
+        data=json.dumps({"ref": "main", "inputs": {"refresh": True, "catchup": True}}).encode(),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                  "User-Agent": "Animovieinfo-schedule"},
         method="POST",
