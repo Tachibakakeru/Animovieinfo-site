@@ -12,7 +12,7 @@
 - 直接讀取 [國賓](https://www.ambassador.com.tw/)、[喜樂時代](https://ticket.centuryasia.com.tw/)、[秀泰影城](https://www.showtimes.com.tw/programs/) 與 [親親影城](https://www.ccmovie.com.tw/) 的公開片目及場次。以來源標示的影片類型分類，一般電影包含劇情長片、紀錄片、重映與電影特別放映。類型缺失、影城賽事直播或演唱會節目略過；場次涵蓋範圍依各來源公告。
 - 新光與美麗新依影片、分店、日期與開演時間匯入官方公開場次及版本。僅匯入能和已確認片目對應的場次。 [新光影城官網](https://www.skcinemas.com/Sessions/Sessions?cinemaId=1002) · [美麗新影城官網](https://www.miranewcinemas.com/Booking/Timetable)
 - 威秀、MUVIE 和新光的補充場次取自開眼所列的分店與日期。威秀 2026/11/20–24 另補本期從官網確認的三家柯南場次。每筆場次附來源，規格尚待確認時會標示「規格待核對」。 [開眼電影網](https://www.atmovies.com.tw/showtime/) · [威秀官方電影頁](https://www.vscinemas.com.tw/VsWeb/film/detail.aspx?id=9075)
-- 開眼與官網缺少分店某日的動畫或電影場次時，補入 [MAGIC HOUR 公開時刻表](https://showtimes.magichour.tw/) 已列出且可與本站片目對應的場次。新光及美麗新官網逾時時，優先沿用最近已查證且日期尚未過期的官方場次；場次仍以影城公告為準。
+- 開眼與官網缺少分店某日的動畫或電影場次時，補入 [MAGIC HOUR 公開時刻表](https://showtimes.magichour.tw/) 已列出且可與本站片目對應的場次。威秀及新光同一分店、日期及專區在這輪擷取完全缺資料時，會沿用最近 24 小時內核對且尚未開演的公開場次。地圖會標示「待確認」，Actions 也會記錄警告。美麗新官網逾時時會沿用最近已核對且日期尚未過期的官方場次。場次仍以影城公告為準。
 - 動畫片單、動畫補充場次及影城位置參考原始專案。 [動畫電影上映地圖](https://dandadany.github.io/anime_movie_screening/)
 - GitHub Actions 排定每三小時擷取及部署（台北時間 02:07、05:07、08:07、11:07、14:07、17:07、20:07、23:07）。一次擷取會更新兩個專區。GitHub 排程可能延後。維護電腦的 Windows 工作排程器每 15 分鐘檢查這一輪是否已發布，主排程 15 分鐘後仍缺更新且 Actions 閒置時才補跑。片單和場次地圖都顯示各自的資料擷取時間，更新失敗時保留前次部署。
 

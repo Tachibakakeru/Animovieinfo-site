@@ -223,18 +223,19 @@ export function setupMap(db, sectionName) {
                   const label = format === "規格待核對" && version
                     ? format + " · " + version
                     : version || format;
+                  const notice = s.lastVerifiedAt ? " · 沿用上次核對，請確認官網" : "";
                   return (
                     '<a class="showTime" href="' +
                     safeUrl(s.sourceUrl) +
                     '" target="_blank" rel="noopener" data-when="' +
                     timeOf(s) +
                     '" title="' +
-                    esc(title + " · " + label + " · 查閱場次來源") +
+                    esc(title + " · " + label + notice + " · 查閱場次來源") +
                     '"><b>' +
                     esc(s.time) +
                     "</b>" +
                     (state.movie ? "" : '<small>' + esc(title) + "</small>") +
-                    '<small class="showFormat">' + esc(label) + "</small></a>"
+                    '<small class="showFormat">' + esc(label + (notice ? " · 待確認" : "")) + "</small></a>"
                   );
                 },
               )

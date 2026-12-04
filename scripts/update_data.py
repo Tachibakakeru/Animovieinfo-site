@@ -550,6 +550,52 @@ def previous_official_sessions(url):
                 break
 
 
+
+def restore_chain_coverage(now):
+    brands = {"威秀影城", "新光影城"}
+    cutoff = now - timedelta(hours=24)
+    covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
+               for row in screenings.values()}
+
+    for kind, name in (("anime", "data.json"), ("movies", "movies-data.json")):
+        previous = previous_snapshot(name)
+        if not previous:
+            print(f"::warning::Previous {name} unavailable for Vieshow and Shin Kong recovery", file=sys.stderr)
+            continue
+        prior_movies = {m["id"]: m for m in previous["movies"]}
+        prior_cinemas = {c["id"]: c for c in previous["cinemas"] if c["brand"] in brands}
+        confirmed_anime = {aliases.get(key(m["title"]), key(m["title"]))
+                           for m in movies.values() if m["kind"] == "anime"}
+        restored = set()
+        unavailable = set()
+        for row in previous["sessions"]:
+            cid, day, clock = row["cinemaId"], row["date"], row["time"]
+            group = (cid, day, kind)
+            if cid not in prior_cinemas or day < TODAY or group in covered:
+                continue
+            if datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=TZ) <= now:
+                continue
+            verified = row.get("lastVerifiedAt", previous["updatedAt"])
+            if not cutoff <= datetime.fromisoformat(verified) <= now:
+                unavailable.add(group)
+                continue
+            mid = row["movieId"]
+            film = movies.get(mid, prior_movies[mid])
+            if kind == "movies" and aliases.get(key(film["title"]), key(film["title"])) in confirmed_anime:
+                continue
+            cinemas.setdefault(cid, prior_cinemas[cid])
+            movies.setdefault(mid, film)
+            slot = (mid, cid, day, clock, row["version"], row["auditorium"])
+            screenings[slot] = dict(row, lastVerifiedAt=verified)
+            restored.add(group)
+
+        for groups, message in ((restored, "using previously verified showtimes"),
+                                (unavailable - restored, "previous showtimes expired")):
+            if groups:
+                print(f"::warning::{name}: {len(groups)} Vieshow or Shin Kong branch/date groups {message}",
+                      file=sys.stderr)
+
+
 def magichour_sessions():
     base = "https://showtimes.magichour.tw/"
     api = base + "api/v1/showtimes/"
@@ -604,7 +650,6 @@ def shin_kong_sessions():
             page = BeautifulSoup(request(url, timeout=10, attempts=1), "html.parser", from_encoding="utf-8")
         except OSError as exc:
             print(f"Shin Kong schedule unavailable at {url}: {exc}", file=sys.stderr)
-            yield from previous_official_sessions(url)
             continue
         for film in page.select(".pt-5.pb-3:has(button[data-sessionid])"):
             title = film.select_one("h3")
@@ -739,7 +784,9 @@ def main():
     print("Verifying official screening formats")
     enrich_screenings()
     magichour_sessions()
-    updated = datetime.now(TZ).isoformat(timespec="seconds")
+    now = datetime.now(TZ)
+    restore_chain_coverage(now)
+    updated = now.isoformat(timespec="seconds")
     animation_keys = {
         aliases.get(key(m["title"]), key(m["title"]))
         for m in movies.values() if m["kind"] == "anime"
