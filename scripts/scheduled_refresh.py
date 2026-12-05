@@ -62,6 +62,13 @@ def backup(start, dry_run):
     active = [run["id"] for run in runs if run["status"] != "completed"]
     if active or fresh(start):
         return f"Refresh already active or published. Active run IDs: {active}"
+    dispatched = sum(
+        run["event"] == "workflow_dispatch"
+        and datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")) >= start
+        for run in runs
+    )
+    if dispatched >= 2:
+        return "Two dispatch attempts already recorded for this slot"
     if dry_run:
         return "Would dispatch missing slot"
     request = Request(

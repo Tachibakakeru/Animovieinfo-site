@@ -355,7 +355,12 @@ def ambassador():
 
 def showtimes_cinemas(master):
     host = "https://www.showtimes.com.tw"
-    feed = json.loads(request("https://capi.showtimes.com.tw/4/app/bootstrap"))["payload"]
+    try:
+        raw = request("https://capi.showtimes.com.tw/4/app/bootstrap")
+    except OSError as exc:
+        print(f"::warning::ShowTimes schedule unavailable: {exc}", file=sys.stderr)
+        return False
+    feed = json.loads(raw)["payload"]
     programs = {}
     known = {(m["kind"], aliases.get(key(m["title"]), key(m["title"]))): m for m in movies.values()}
     genre_labels = {
@@ -419,6 +424,7 @@ def showtimes_cinemas(master):
                                 lat=place["latitude"], lng=place["longitude"], sourceUrl=url)
             session(m, cid, start.date().isoformat(), start.strftime("%H:%M"),
                     (event.get("meta") or {}).get("format"), url, rooms.get(event["venueId"], ""))
+    return True
 
 
 def chain_branch_key(name):
@@ -551,16 +557,16 @@ def previous_official_sessions(url):
 
 
 
-def restore_chain_coverage(now):
-    brands = {"威秀影城", "新光影城"}
+def restore_chain_coverage(now, brands):
     cutoff = now - timedelta(hours=24)
     covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
                for row in screenings.values()}
+    live_slots = {slot[:4] for slot in screenings}
 
     for kind, name in (("anime", "data.json"), ("movies", "movies-data.json")):
         previous = previous_snapshot(name)
         if not previous:
-            print(f"::warning::Previous {name} unavailable for Vieshow and Shin Kong recovery", file=sys.stderr)
+            print(f"::warning::Previous {name} unavailable for cinema coverage recovery", file=sys.stderr)
             continue
         prior_movies = {m["id"]: m for m in previous["movies"]}
         prior_cinemas = {c["id"]: c for c in previous["cinemas"] if c["brand"] in brands}
@@ -571,7 +577,13 @@ def restore_chain_coverage(now):
         for row in previous["sessions"]:
             cid, day, clock = row["cinemaId"], row["date"], row["time"]
             group = (cid, day, kind)
-            if cid not in prior_cinemas or day < TODAY or group in covered:
+            if cid not in prior_cinemas or day < TODAY:
+                continue
+            mid = row["movieId"]
+            if prior_cinemas[cid]["brand"] == "秀泰影城":
+                if (mid, cid, day, clock) in live_slots:
+                    continue
+            elif group in covered:
                 continue
             if datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=TZ) <= now:
                 continue
@@ -579,7 +591,6 @@ def restore_chain_coverage(now):
             if not cutoff <= datetime.fromisoformat(verified) <= now:
                 unavailable.add(group)
                 continue
-            mid = row["movieId"]
             film = movies.get(mid, prior_movies[mid])
             if kind == "movies" and aliases.get(key(film["title"]), key(film["title"])) in confirmed_anime:
                 continue
@@ -592,7 +603,7 @@ def restore_chain_coverage(now):
         for groups, message in ((restored, "using previously verified showtimes"),
                                 (unavailable - restored, "previous showtimes expired")):
             if groups:
-                print(f"::warning::{name}: {len(groups)} Vieshow or Shin Kong branch/date groups {message}",
+                print(f"::warning::{name}: {len(groups)} cinema branch/date groups {message}",
                       file=sys.stderr)
 
 
@@ -778,14 +789,20 @@ def main():
     chin_chin()
     print("Reading Ambassador and ShowTimes programmes")
     master = ambassador()
-    showtimes_cinemas(master)
+    showtimes_available = showtimes_cinemas(master)
     print("Reading AtMovies dated schedules")
     atmovies_chains(master)
     print("Verifying official screening formats")
     enrich_screenings()
     magichour_sessions()
     now = datetime.now(TZ)
-    restore_chain_coverage(now)
+    recovery_brands = {"威秀影城", "新光影城"}
+    if not showtimes_available:
+        recovery_brands.add("秀泰影城")
+    restore_chain_coverage(now, recovery_brands)
+    source_status = {} if showtimes_available else {
+        "showtimesNotice": "秀泰場次暫未更新，請以秀泰官網為準。"
+    }
     updated = now.isoformat(timespec="seconds")
     animation_keys = {
         aliases.get(key(m["title"]), key(m["title"]))
@@ -799,8 +816,8 @@ def main():
     sources = "國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、開眼電影網（新光、威秀及 MUVIE）、MAGIC HOUR（補充時刻表）"
     snapshots = (
         ("data.json", snapshot(anime, updated, sources + "、威秀影城、動畫電影上映地圖", BASE,
-                               referenceUpdatedAt=upstream_time)),
-        ("movies-data.json", snapshot(general, updated, sources, AT)),
+                               referenceUpdatedAt=upstream_time, **source_status)),
+        ("movies-data.json", snapshot(general, updated, sources, AT, **source_status)),
     )
     for filename, data in snapshots:
         dest = SITE / filename

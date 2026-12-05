@@ -25,6 +25,8 @@
 
 [更新工作流程](https://github.com/Tachibakakeru/Animovieinfo-site/actions/workflows/pages.yml)
 
+Windows 與 Codex 的自動補跑在同一時段已有兩次手動派送流程時停止重試。秀泰場次來源無法讀取時，其他來源繼續更新，秀泰沿用 24 小時內核對且尚未開演的場次。場次地圖會顯示秀泰來源的更新狀態。
+
 ## 本機執行
 
 需要 Python 3.10 以上。在專案根目錄執行下列指令。既有快照可直接用預覽指令開啟。
