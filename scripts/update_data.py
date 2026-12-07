@@ -203,6 +203,9 @@ def century():
                         if query.get("siteid", [""])[0].lower() != code:
                             continue
                         session(m, cid, *stamp.split(), labels[1], url, labels[2])
+        if not any(row["cinemaId"] == cid and row["date"] >= TODAY for row in screenings.values()):
+            print(f"::warning::Century Asia has no current public screenings at {base}", file=sys.stderr)
+            unavailable.add(cid)
     return unavailable
 
 
@@ -530,11 +533,14 @@ def atmovies_chains(master, include_showtimes=False):
     areas = {"02": "02", "033": "03", "035": "35", "037": "37", "038": "38",
              "044": "04", "045": "45", "055": "55", "066": "06", "077": "07", "089": "89"}
     chains = ("威秀", "MUVIE", "新光", "秀泰") if include_showtimes else ("威秀", "MUVIE", "新光")
+    century_ids = {"喜樂時代影城西門今日店": "ximen", "喜樂時代影城高雄總圖店": "kaohsiung"}
     branches = {chain_branch_key(p["location_name"]):p for p in master["locations"]
-                if p["active"] and p["latitude"] and any(t in p["location_name"] for t in chains)}
+                if p["active"] and p["latitude"] and (p["location_name"] in century_ids
+                                                     or any(t in p["location_name"] for t in chains))}
     menu = request(AT).decode("utf-8")
     choices = re.findall(r"""new Option\("([^"]+)"\);\s*NewOpt\[\d+\].value = '(\w+)'""", menu)
-    branch_names = {"欣欣秀泰影城": "台北欣欣秀泰影城", "雲林北港秀泰": "北港秀泰影城"}
+    branch_names = {"欣欣秀泰影城": "台北欣欣秀泰影城", "雲林北港秀泰": "北港秀泰影城",
+                    "喜樂時代高雄總圖店": "喜樂時代影城高雄總圖店"}
     # Taiwan release of this revival is independently confirmed in Vieshow's film detail.
     dawn = movie("來自深淵 深沉靈魂的黎明", "2026-11-13",
                  "https://www.unicornpopcorn.com.tw/ForVsWeb/upload/film/film_20261028024.jpg",
@@ -590,6 +596,8 @@ def atmovies_chains(master, include_showtimes=False):
             if "秀泰" in place["location_name"]:
                 brand = "秀泰影城"
                 official = f"https://www.showtimes.com.tw/cinemas/{place['source_location_code']}/"
+            if code := century_ids.get(place["location_name"]):
+                cid, brand, official = f"century-{code}", "喜樂時代影城", CENTURY + code + "/"
             city = place.get("city") or ("花蓮縣" if place["address"].startswith("花蓮市") else "縣市未標示")
             cinema = dict(id=cid, name=place["location_name"], city=city.replace("台", "臺"),
                           brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
@@ -619,7 +627,7 @@ def atmovies_chains(master, include_showtimes=False):
                             if "filmVersion" in item.get("class",[]):
                                 version = text
                             elif (TIME.fullmatch(text) and text >= "06:00"
-                                  and (brand != "秀泰影城" or (m["id"], cid, day, text) not in known_slots)):
+                                  and (brand not in {"秀泰影城", "喜樂時代影城"} or (m["id"], cid, day, text) not in known_slots)):
                                 session(m,cid,day,text,version,source)
     if missing := {"新光影城", "威秀影城"} - checked:
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
@@ -897,8 +905,8 @@ def main():
         recovery_brands.add("秀泰影城")
     restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin)
     unavailable_sources = [name for name, affected in (
-        ("喜樂時代" if len(unavailable_century) == len(BRANCHES)
-         else "喜樂時代部分分店", unavailable_century),
+        ("喜樂時代官方" if len(unavailable_century) == len(BRANCHES)
+         else "喜樂時代部分分店官方", unavailable_century),
         ("親親影城", unavailable_chin),
         ("秀泰官方", not showtimes_available),
     ) if affected]
