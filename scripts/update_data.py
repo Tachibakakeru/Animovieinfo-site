@@ -501,8 +501,9 @@ def showtimes_site(master, host):
         place = locations[code]
         cid = "ref-" + str(place["id"])
         url = host + cinema_paths[code]
+        city = place.get("city") or ("花蓮縣" if place["address"].startswith("花蓮市") else "縣市未標示")
         cinemas[cid] = dict(id=cid, name=place["location_name"], brand="秀泰影城",
-                            city=(place.get("city") or "").replace("台", "臺"), address=place["address"],
+                            city=city.replace("台", "臺"), address=place["address"],
                             lat=place["latitude"], lng=place["longitude"], sourceUrl=url)
         for clock in grid.select("a .t"):
             time_text = clock.get_text(strip=True)
@@ -589,9 +590,11 @@ def atmovies_chains(master, include_showtimes=False):
             if "秀泰" in place["location_name"]:
                 brand = "秀泰影城"
                 official = f"https://www.showtimes.com.tw/cinemas/{place['source_location_code']}/"
-            cinemas.setdefault(cid, dict(id=cid, name=place["location_name"], city=place["city"].replace("台","臺"),
-                                         brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
-                                         sourceUrl=official))
+            city = place.get("city") or ("花蓮縣" if place["address"].startswith("花蓮市") else "縣市未標示")
+            cinema = dict(id=cid, name=place["location_name"], city=city.replace("台", "臺"),
+                          brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
+                          sourceUrl=official)
+            cinemas.setdefault(cid, cinema)
             for expected_date, source, page in pages:
                 heading = next((h.get_text(strip=True) for h in page.select("h3")
                                 if re.match(r"^\d{4}/\d{2}/\d{2}",h.get_text(strip=True))), "")
@@ -608,9 +611,7 @@ def atmovies_chains(master, include_showtimes=False):
                     m = films.get(key(title.get_text(strip=True))) if title else None
                     if not m:
                         continue
-                    cinemas[cid] = dict(id=cid, name=place["location_name"], city=place["city"].replace("台","臺"),
-                                        brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
-                                        sourceUrl=official)
+                    cinemas[cid] = cinema
                     for times in table.select("li > ul"):
                         version = ""
                         for item in times.find_all("li", recursive=False):
