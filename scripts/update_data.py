@@ -145,13 +145,19 @@ def reference():
 
 
 def century():
+    unavailable = set()
     for code, (name, city, address, lat, lng) in BRANCHES.items():
         base = CENTURY + code + "/"
-        listing = soup(base + "movie_info.aspx")
+        cid = "century-" + code
+        try:
+            listing = soup(base + "movie_info.aspx", timeout=12, attempts=2)
+        except OSError as exc:
+            print(f"::warning::Century Asia listing unavailable at {base}: {exc}", file=sys.stderr)
+            unavailable.add(cid)
+            continue
         rows = listing.select(".mls_left")
         if not rows:
             raise ValueError(f"Cannot read the film list at {base}")
-        cid = "century-" + code
         cinemas[cid] = dict(id=cid, name=name, city=city, address=address, lat=lat, lng=lng, brand="喜樂時代影城", sourceUrl=base)
         seen = set()
         for row in rows:
@@ -197,6 +203,7 @@ def century():
                         if query.get("siteid", [""])[0].lower() != code:
                             continue
                         session(m, cid, *stamp.split(), labels[1], url, labels[2])
+    return unavailable
 
 
 def chin_chin():
@@ -205,8 +212,12 @@ def chin_chin():
     cid = "ref-70"
     cinemas[cid] = dict(id=cid, name="親親影城", city="臺中市", brand="親親影城", address="臺中市北區北屯路14號",
                         lat=24.1603157, lng=120.6921689, sourceUrl=CHIN)
-    items = soup(schedule_url).select(".showtime-item")
-    listing = soup(listing_url).select("a.list")
+    try:
+        items = soup(schedule_url, timeout=12, attempts=2).select(".showtime-item")
+        listing = soup(listing_url, timeout=12, attempts=2).select("a.list")
+    except OSError as exc:
+        print(f"::warning::Chin Chin schedule or listing unavailable: {exc}", file=sys.stderr)
+        return {cid}
     if not listing or not items:
         raise ValueError("Cannot read Chin Chin's programme")
     links = {urljoin(CHIN, a["href"]): None for a in listing if "product_detail" in a.get("href", "")}
@@ -250,6 +261,7 @@ def chin_chin():
                         # Early-morning shows may belong to the next calendar day.
                         if TIME.fullmatch(t) and t >= "06:00":
                             session(m, cid, day.get_text(strip=True), t, version.get_text(strip=True) if version else "", schedule_url + "#" + row["id"])
+    return set()
 
 
 def ambassador():
@@ -557,7 +569,7 @@ def previous_official_sessions(url):
 
 
 
-def restore_chain_coverage(now, brands):
+def restore_chain_coverage(now, brands, unavailable_cinemas):
     cutoff = now - timedelta(hours=24)
     covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
                for row in screenings.values()}
@@ -569,7 +581,8 @@ def restore_chain_coverage(now, brands):
             print(f"::warning::Previous {name} unavailable for cinema coverage recovery", file=sys.stderr)
             continue
         prior_movies = {m["id"]: m for m in previous["movies"]}
-        prior_cinemas = {c["id"]: c for c in previous["cinemas"] if c["brand"] in brands}
+        prior_cinemas = {c["id"]: c for c in previous["cinemas"]
+                         if c["brand"] in brands or c["id"] in unavailable_cinemas}
         confirmed_anime = {aliases.get(key(m["title"]), key(m["title"]))
                            for m in movies.values() if m["kind"] == "anime"}
         restored = set()
@@ -580,7 +593,7 @@ def restore_chain_coverage(now, brands):
             if cid not in prior_cinemas or day < TODAY:
                 continue
             mid = row["movieId"]
-            if prior_cinemas[cid]["brand"] == "秀泰影城":
+            if prior_cinemas[cid]["brand"] == "秀泰影城" or cid in unavailable_cinemas:
                 if (mid, cid, day, clock) in live_slots:
                     continue
             elif group in covered:
@@ -785,8 +798,8 @@ def main():
     print("Reading public animation catalogue")
     upstream_time = reference()
     print("Reading Century Asia and Chin Chin programmes")
-    century()
-    chin_chin()
+    unavailable_century = century()
+    unavailable_chin = chin_chin()
     print("Reading Ambassador and ShowTimes programmes")
     master = ambassador()
     showtimes_available = showtimes_cinemas(master)
@@ -799,10 +812,14 @@ def main():
     recovery_brands = {"威秀影城", "新光影城"}
     if not showtimes_available:
         recovery_brands.add("秀泰影城")
-    restore_chain_coverage(now, recovery_brands)
-    source_status = {} if showtimes_available else {
-        "showtimesNotice": "秀泰場次暫未更新，請以秀泰官網為準。"
-    }
+    restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin)
+    unavailable_sources = [name for name, affected in (
+        ("喜樂時代" if len(unavailable_century) == len(BRANCHES)
+         else "喜樂時代部分分店", unavailable_century),
+        ("親親影城", unavailable_chin),
+        ("秀泰", not showtimes_available),
+    ) if affected]
+    source_status = {"unavailableSources": unavailable_sources} if unavailable_sources else {}
     updated = now.isoformat(timespec="seconds")
     animation_keys = {
         aliases.get(key(m["title"]), key(m["title"]))
