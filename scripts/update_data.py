@@ -370,7 +370,9 @@ def showtimes_cinemas(master):
     try:
         raw = request("https://capi.showtimes.com.tw/4/app/bootstrap")
     except OSError as exc:
-        print(f"::warning::ShowTimes feed unavailable, checking public cinema pages: {exc}", file=sys.stderr)
+        print(f"::warning::ShowTimes feed unavailable: {exc}", file=sys.stderr)
+        if isinstance(exc, HTTPError) and exc.code in (403, 451):
+            return False
         return showtimes_site(master, host)
     feed = json.loads(raw)["payload"]
     programs = {}
@@ -523,13 +525,15 @@ def chain_branch_key(name):
     return key(alternate.get(name, name).removesuffix("影城").replace("臺", "台"))
 
 
-def atmovies_chains(master):
+def atmovies_chains(master, include_showtimes=False):
     areas = {"02": "02", "033": "03", "035": "35", "037": "37", "038": "38",
-             "044": "04", "066": "06", "077": "07"}
+             "044": "04", "045": "45", "055": "55", "066": "06", "077": "07", "089": "89"}
+    chains = ("威秀", "MUVIE", "新光", "秀泰") if include_showtimes else ("威秀", "MUVIE", "新光")
     branches = {chain_branch_key(p["location_name"]):p for p in master["locations"]
-                if p["active"] and p["latitude"] and any(t in p["location_name"] for t in ("威秀", "MUVIE", "新光"))}
+                if p["active"] and p["latitude"] and any(t in p["location_name"] for t in chains)}
     menu = request(AT).decode("utf-8")
-    choices = re.findall(r"""new Option\("([^"]*(?:威秀|MUVIE|新光)[^"]*)"\);\s*NewOpt\[\d+\].value = '(\w+)'""", menu)
+    choices = re.findall(r"""new Option\("([^"]+)"\);\s*NewOpt\[\d+\].value = '(\w+)'""", menu)
+    branch_names = {"欣欣秀泰影城": "台北欣欣秀泰影城", "雲林北港秀泰": "北港秀泰影城"}
     # Taiwan release of this revival is independently confirmed in Vieshow's film detail.
     dawn = movie("來自深淵 深沉靈魂的黎明", "2026-11-13",
                  "https://www.unicornpopcorn.com.tw/ForVsWeb/upload/film/film_20261028024.jpg",
@@ -545,7 +549,7 @@ def atmovies_chains(master):
     yesterday = (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
     jobs = []
     for name, code in choices:
-        place = branches.get(chain_branch_key(name))
+        place = branches.get(chain_branch_key(branch_names.get(name, name)))
         area = next((area for prefix,area in areas.items() if code[1:].startswith(prefix)), None)
         if place and area:
             jobs.append((place, AT + f"{code}/a{area}/"))
@@ -576,11 +580,15 @@ def atmovies_chains(master):
             pages.append((day, url, page))
         return place, pages
     checked = set()
+    known_slots = {slot[:4] for slot in screenings}
     with ThreadPoolExecutor(max_workers=2) as pool:
         for place, pages in pool.map(fetch_branch,jobs):
             cid = "ref-" + str(place["id"])
             brand = "新光影城" if "新光" in place["location_name"] else "威秀影城"
             official = "https://www.skcinemas.com/sessions" if brand == "新光影城" else "https://www.vscinemas.com.tw/ShowTimes/"
+            if "秀泰" in place["location_name"]:
+                brand = "秀泰影城"
+                official = f"https://www.showtimes.com.tw/cinemas/{place['source_location_code']}/"
             cinemas.setdefault(cid, dict(id=cid, name=place["location_name"], city=place["city"].replace("台","臺"),
                                          brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
                                          sourceUrl=official))
@@ -609,7 +617,8 @@ def atmovies_chains(master):
                             text = item.get_text(strip=True).replace("：",":")
                             if "filmVersion" in item.get("class",[]):
                                 version = text
-                            elif TIME.fullmatch(text) and text >= "06:00":
+                            elif (TIME.fullmatch(text) and text >= "06:00"
+                                  and (brand != "秀泰影城" or (m["id"], cid, day, text) not in known_slots)):
                                 session(m,cid,day,text,version,source)
     if missing := {"新光影城", "威秀影城"} - checked:
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
@@ -877,7 +886,7 @@ def main():
     master = ambassador()
     showtimes_available = showtimes_cinemas(master)
     print("Reading AtMovies dated schedules")
-    atmovies_chains(master)
+    atmovies_chains(master, include_showtimes=not showtimes_available)
     print("Verifying official screening formats")
     enrich_screenings()
     magichour_sessions()
@@ -890,7 +899,7 @@ def main():
         ("喜樂時代" if len(unavailable_century) == len(BRANCHES)
          else "喜樂時代部分分店", unavailable_century),
         ("親親影城", unavailable_chin),
-        ("秀泰", not showtimes_available),
+        ("秀泰官方", not showtimes_available),
     ) if affected]
     source_status = {"unavailableSources": unavailable_sources} if unavailable_sources else {}
     updated = now.isoformat(timespec="seconds")
