@@ -370,8 +370,8 @@ def showtimes_cinemas(master):
     try:
         raw = request("https://capi.showtimes.com.tw/4/app/bootstrap")
     except OSError as exc:
-        print(f"::warning::ShowTimes schedule unavailable: {exc}", file=sys.stderr)
-        return False
+        print(f"::warning::ShowTimes feed unavailable, checking public cinema pages: {exc}", file=sys.stderr)
+        return showtimes_site(master, host)
     feed = json.loads(raw)["payload"]
     programs = {}
     known = {(m["kind"], aliases.get(key(m["title"]), key(m["title"]))): m for m in movies.values()}
@@ -437,6 +437,79 @@ def showtimes_cinemas(master):
             session(m, cid, start.date().isoformat(), start.strftime("%H:%M"),
                     (event.get("meta") or {}).get("format"), url, rooms.get(event["venueId"], ""))
     return True
+
+
+def showtimes_site(master, host):
+    locations = {p["source_location_code"]: p for p in master["locations"]
+                 if p["active"] and "秀泰" in p["location_name"] and p.get("latitude")
+                 and p.get("source_location_code")}
+    start = date.fromisoformat(TODAY)
+    dates = {f"{d.month}月{d.day}日週{'一二三四五六日'[d.weekday()]}": d.isoformat()
+             for d in (start + timedelta(days=offset) for offset in range(15))}
+    films = {key(m["title"]): m for m in sorted(movies.values(), key=lambda m: m["kind"] == "anime")}
+
+    def public_page(path):
+        url = host + path
+        try:
+            return soup(url, timeout=8, attempts=1)
+        except OSError as exc:
+            print(f"::warning::ShowTimes public page unavailable at {url}: {exc}", file=sys.stderr)
+            return None
+
+    cinema_paths = {code: f"/cinemas/{code}/" for code in locations}
+    showing = []
+    checked_branches = set()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for code, page in zip(cinema_paths, pool.map(public_page, cinema_paths.values())):
+            if page is None:
+                continue
+            for grid in page.select("article .seo-showtime-grid"):
+                heading = grid.find_previous_sibling("h3")
+                label = grid.find_previous_sibling("p")
+                title_link = heading.find("a", href=True) if heading else None
+                day = dates.get(label.get_text(strip=True)) if label else None
+                if not day or not title_link or not re.fullmatch(r"/programs/\d+/", title_link["href"]):
+                    continue
+                showing.append((code, day, title_link["href"], title_link.get_text(strip=True), grid))
+
+        unknown = {path for _, _, path, title, _ in showing
+                   if aliases.get(key(title), key(title)) not in films}
+        programs = {}
+        for path, page in zip(sorted(unknown), pool.map(public_page, sorted(unknown))):
+            if page is None:
+                continue
+            for block in page.select('script[type="application/ld+json"]'):
+                try:
+                    info = json.loads(block.get_text())
+                except ValueError:
+                    continue
+                if not isinstance(info, dict) or info.get("@type") != "Movie":
+                    continue
+                title, release = info.get("name", ""), info.get("datePublished", "")
+                genres = info.get("genre") or []
+                kind = film_kind(genres if isinstance(genres, list) else [genres])
+                if title and kind and DATE.fullmatch(release):
+                    programs[path] = movie(title, release, info.get("image"), host + path, genres, kind)
+                break
+
+    for code, day, path, title, grid in showing:
+        film = films.get(aliases.get(key(title), key(title))) or programs.get(path)
+        if not film:
+            continue
+        place = locations[code]
+        cid = "ref-" + str(place["id"])
+        url = host + cinema_paths[code]
+        cinemas[cid] = dict(id=cid, name=place["location_name"], brand="秀泰影城",
+                            city=(place.get("city") or "").replace("台", "臺"), address=place["address"],
+                            lat=place["latitude"], lng=place["longitude"], sourceUrl=url)
+        for clock in grid.select("a .t"):
+            time_text = clock.get_text(strip=True)
+            version = clock.parent.select_one(".f")
+            if TIME.fullmatch(time_text) and time_text >= "06:00":
+                session(film, cid, day, time_text, version.get_text(strip=True) if version else "", url)
+                checked_branches.add(code)
+    print(f"ShowTimes public pages: {len(checked_branches)}/{len(locations)} branches with confirmed screenings")
+    return bool(checked_branches) and checked_branches == locations.keys()
 
 
 def chain_branch_key(name):
