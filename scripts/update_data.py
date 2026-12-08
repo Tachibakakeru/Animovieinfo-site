@@ -109,6 +109,11 @@ def session(m, cid, day, time, version, source, room=""):
     screenings[m["id"], cid, day, time, version, room] = record
 
 
+def cinema_city(place):
+    city = place.get("city") or ("花蓮縣" if (place.get("address") or "").startswith("花蓮市") else "縣市未標示")
+    return city.replace("台", "臺")
+
+
 def reference():
     catalogue = json.loads(request(BASE + "data/movie_discovery.json"))
     schedule = json.loads(request(BASE + "data/locations.geojson"))
@@ -132,7 +137,7 @@ def reference():
                     raise ValueError("Mismatched schedule dates")
                 cid = "ref-" + str(p["location_id"])
                 lng, lat = feature["geometry"]["coordinates"]
-                cinemas[cid] = dict(id=cid, name=p["location_name"], city=p["city"].replace("台", "臺"),
+                cinemas[cid] = dict(id=cid, name=p["location_name"], city=cinema_city(p),
                                     brand=p["chain_name"], lat=lat, lng=lng, address=p.get("address", ""),
                                     sourceUrl=web_url(p.get("official_url")) or web_url(p["location_url"]))
                 for s in p["showtimes"]:
@@ -354,7 +359,7 @@ def ambassador():
                 if not place:
                     continue
                 cid = "ref-" + str(place["id"])
-                cinemas[cid] = dict(id=cid,name=a.get_text(strip=True), city=place["city"].replace("台","臺"),
+                cinemas[cid] = dict(id=cid,name=a.get_text(strip=True), city=cinema_city(place),
                                     brand="國賓影城", address=place["address"], lat=place["latitude"], lng=place["longitude"],
                                     sourceUrl=source.split("&DT=")[0])
                 for group in box.select("ul.seat-list"):
@@ -424,7 +429,6 @@ def showtimes_cinemas(master):
             continue
         cid = "ref-" + str(place["id"])
         url = f"{host}/cinemas/{code}/"
-        city = place.get("city") or ("花蓮縣" if place["address"].startswith("花蓮市") else "縣市未標示")
         rooms = {v["id"]: str(v.get("room") or "") for v in bundle["venues"]}
         for event in bundle["events"]:
             m = programs.get(event["programId"])
@@ -437,7 +441,7 @@ def showtimes_cinemas(master):
             if start.date().isoformat() < TODAY:
                 continue
             cinemas[cid] = dict(id=cid, name=place["location_name"], brand="秀泰影城",
-                                city=city.replace("台", "臺"), address=place["address"],
+                                city=cinema_city(place), address=place["address"],
                                 lat=place["latitude"], lng=place["longitude"], sourceUrl=url)
             session(m, cid, start.date().isoformat(), start.strftime("%H:%M"),
                     (event.get("meta") or {}).get("format"), url, rooms.get(event["venueId"], ""))
@@ -504,9 +508,8 @@ def showtimes_site(master, host):
         place = locations[code]
         cid = "ref-" + str(place["id"])
         url = host + cinema_paths[code]
-        city = place.get("city") or ("花蓮縣" if place["address"].startswith("花蓮市") else "縣市未標示")
         cinemas[cid] = dict(id=cid, name=place["location_name"], brand="秀泰影城",
-                            city=city.replace("台", "臺"), address=place["address"],
+                            city=cinema_city(place), address=place["address"],
                             lat=place["latitude"], lng=place["longitude"], sourceUrl=url)
         for clock in grid.select("a .t"):
             time_text = clock.get_text(strip=True)
@@ -598,8 +601,7 @@ def atmovies_chains(master, include_showtimes=False):
                 official = f"https://www.showtimes.com.tw/cinemas/{place['source_location_code']}/"
             if code := century_ids.get(place["location_name"]):
                 cid, brand, official = f"century-{code}", "喜樂時代影城", CENTURY + code + "/"
-            city = place.get("city") or ("花蓮縣" if place["address"].startswith("花蓮市") else "縣市未標示")
-            cinema = dict(id=cid, name=place["location_name"], city=city.replace("台", "臺"),
+            cinema = dict(id=cid, name=place["location_name"], city=cinema_city(place),
                           brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
                           sourceUrl=official)
             cinemas.setdefault(cid, cinema)
