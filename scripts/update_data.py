@@ -272,13 +272,15 @@ def chin_chin():
     return set()
 
 
-def ambassador():
-    listing = soup(AMBASSADOR + "home/MovieList")
+def ambassador(master):
+    try:
+        listing = soup(AMBASSADOR + "home/MovieList")
+    except OSError as exc:
+        print(f"::warning::Ambassador programme unavailable: {exc}", file=sys.stderr)
+        return False
     links = listing.select(".movie-list a[href*='MovieContent']:not(.poster)")
     if not links:
         raise ValueError("Cannot read Ambassador's programme")
-    master_url = "https://raw.githubusercontent.com/DandaDany/anime_movie_screening/main/data/control/cinema_master.json"
-    master = json.loads(request(master_url))
     cinema_map = {p["source_location_code"]: p for p in master["locations"]
                   if p["active"] and p.get("latitude") and "國賓" in p["location_name"]}
     until = (date.fromisoformat(TODAY) + timedelta(days=14)).isoformat()
@@ -370,7 +372,7 @@ def ambassador():
                         label = room.select_one(".info") if room else None
                         session(m,cid,day,clock.get_text(strip=True),match[1] if match else "",detail,
                                 label.get_text(strip=True) if label else "")
-    return master
+    return True
 
 
 def showtimes_cinemas(master):
@@ -686,7 +688,7 @@ def restore_chain_coverage(now, brands, unavailable_cinemas):
             if cid not in prior_cinemas or day < TODAY:
                 continue
             mid = row["movieId"]
-            if prior_cinemas[cid]["brand"] == "秀泰影城" or cid in unavailable_cinemas:
+            if prior_cinemas[cid]["brand"] in {"秀泰影城", "國賓影城"} or cid in unavailable_cinemas:
                 if (mid, cid, day, clock) in live_slots:
                     continue
             elif group in covered:
@@ -894,7 +896,9 @@ def main():
     unavailable_century = century()
     unavailable_chin = chin_chin()
     print("Reading Ambassador and ShowTimes programmes")
-    master = ambassador()
+    master_url = "https://raw.githubusercontent.com/DandaDany/anime_movie_screening/main/data/control/cinema_master.json"
+    master = json.loads(request(master_url))
+    ambassador_available = ambassador(master)
     showtimes_available = showtimes_cinemas(master)
     print("Reading AtMovies dated schedules")
     atmovies_chains(master, include_showtimes=not showtimes_available)
@@ -905,11 +909,14 @@ def main():
     recovery_brands = {"威秀影城", "新光影城"}
     if not showtimes_available:
         recovery_brands.add("秀泰影城")
+    if not ambassador_available:
+        recovery_brands.add("國賓影城")
     restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin)
     unavailable_sources = [name for name, affected in (
         ("喜樂時代官方" if len(unavailable_century) == len(BRANCHES)
          else "喜樂時代部分分店官方", unavailable_century),
         ("親親影城", unavailable_chin),
+        ("國賓官方", not ambassador_available),
         ("秀泰官方", not showtimes_available),
     ) if affected]
     source_status = {"unavailableSources": unavailable_sources} if unavailable_sources else {}
