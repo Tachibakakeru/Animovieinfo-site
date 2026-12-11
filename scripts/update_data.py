@@ -227,7 +227,9 @@ def chin_chin():
         print(f"::warning::Chin Chin schedule or listing unavailable: {exc}", file=sys.stderr)
         return {cid}
     if not listing or not items:
-        raise ValueError("Cannot read Chin Chin's programme")
+        print(f"::warning::Chin Chin programme unavailable: {len(listing)} listing entries, "
+              f"{len(items)} schedule entries", file=sys.stderr)
+        return {cid}
     links = {urljoin(CHIN, a["href"]): None for a in listing if "product_detail" in a.get("href", "")}
     for row in items:
         poster_link = row.select_one(".poster-img[href]")
