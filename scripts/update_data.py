@@ -536,6 +536,19 @@ def chain_branch_key(name):
     return key(alternate.get(name, name).removesuffix("影城").replace("臺", "台"))
 
 
+def atmovies_date_page(url):
+    try:
+        return soup(url, timeout=12, attempts=2)
+    except HTTPError as exc:
+        if exc.code != 502:
+            raise
+    print(f"AtMovies dated schedule returned HTTP 502 at {url}; retrying in 15 seconds", file=sys.stderr)
+    time.sleep(15)
+    page = soup(url, timeout=12, attempts=1)
+    print(f"AtMovies dated schedule request recovered at {url}")
+    return page
+
+
 def atmovies_chains(master, include_showtimes=False):
     areas = {"02": "02", "033": "03", "035": "35", "037": "37", "038": "38",
              "044": "04", "045": "45", "055": "55", "066": "06", "077": "07", "089": "89"}
@@ -587,7 +600,7 @@ def atmovies_chains(master, include_showtimes=False):
         pages = [(None, base, current)]
         for day, url in sorted(dates.items()):
             try:
-                page = soup(url, timeout=12, attempts=2)
+                page = atmovies_date_page(url)
             except OSError as exc:
                 print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
                 continue
