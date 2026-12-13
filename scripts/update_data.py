@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -52,10 +52,10 @@ def web_url(url):
     return url if url and urlsplit(url).scheme in ("http", "https") else ""
 
 
-def request(url, *, timeout=25, attempts=3):
+def request(url, *, timeout=25, attempts=3, data=None):
     parts = urlsplit(url)
     uri = urlunsplit(parts._replace(path=quote(parts.path, safe="/%:@+")))
-    req = Request(uri, headers={"User-Agent": "Animovieinfo/1.0 (public cinema listings)"})
+    req = Request(uri, data=data, headers={"User-Agent": "Animovieinfo/1.0 (public cinema listings)"})
     for attempt in range(attempts):
         try:
             with urlopen(req, timeout=timeout) as response:
@@ -149,8 +149,31 @@ def reference():
     return schedule["updated_at"]
 
 
+def century_dated_showtimes(base, code, program, day):
+    # This is the read-only request made by the public film page's date selector.
+    params = urlencode({"ProgramID": program, "Date": day, "Location": "", "CodeControl": ""})
+    endpoint = base + "ImportOldMovieWeb/ajax/Program_ShowMovieTime.ashx"
+    groups = json.loads(request(endpoint, data=params.encode(), timeout=8, attempts=1))
+    if not isinstance(groups, list):
+        raise ValueError("Expected a list of showtime groups")
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("mytime"), list):
+            continue
+        for item in group["mytime"]:
+            if not isinstance(item, dict):
+                continue
+            clock, link = item.get("ShowTime"), item.get("Url")
+            if not isinstance(clock, str) or not TIME.fullmatch(clock) or not isinstance(link, str):
+                continue
+            query = parse_qs(urlsplit(link).query)
+            if (query.get("siteid", [""])[0].lower() == code
+                    and query.get("date") == [f"{day} {clock}"]):
+                yield clock, str(group.get("progsubid") or ""), str(group.get("RoomName") or "")
+
+
 def century():
     unavailable = set()
+    tomorrow = (date.fromisoformat(TODAY) + timedelta(days=1)).isoformat()
     for code, (name, city, address, lat, lng) in BRANCHES.items():
         base = CENTURY + code + "/"
         cid = "century-" + code
@@ -162,9 +185,12 @@ def century():
             continue
         rows = listing.select(".mls_left")
         if not rows:
-            raise ValueError(f"Cannot read the film list at {base}")
+            print(f"::warning::Century Asia has no film list at {base}", file=sys.stderr)
+            unavailable.add(cid)
+            continue
         cinemas[cid] = dict(id=cid, name=name, city=city, address=address, lat=lat, lng=lng, brand="喜樂時代影城", sourceUrl=base)
         seen = set()
+        next_day_films = []
         for row in rows:
             label = row.select_one(".mls_left_c_t")
             if not label:
@@ -188,6 +214,9 @@ def century():
             except OSError as exc:
                 print(f"Century Asia film details unavailable at {url}: {exc}", file=sys.stderr)
                 continue
+            program = parse_qs(urlsplit(url).query).get("ProgramID", [""])[0]
+            if program.isdigit() and page.select_one(f'.movie_timetable li input[value="{tomorrow}"]'):
+                next_day_films.append((m, url, program))
             details = page.select_one(".movie_news_cts")
             metadata = details.get_text(" ", strip=True) if details else ""
             duration = re.search(r"片長：\s*([1-9]\d*)\s*分鐘", metadata)
@@ -209,6 +238,19 @@ def century():
                             continue
                         session(m, cid, *stamp.split(), labels[1], url, labels[2])
         if not any(row["cinemaId"] == cid and row["date"] >= TODAY for row in screenings.values()):
+            recovered = 0
+            for m, url, program in next_day_films:
+                try:
+                    for clock, version, room in century_dated_showtimes(base, code, program, tomorrow):
+                        session(m, cid, tomorrow, clock, version, url, room)
+                        recovered += 1
+                except (OSError, ValueError) as exc:
+                    print(f"Century Asia next-day showtimes unavailable at {url}: {exc}", file=sys.stderr)
+                    if isinstance(exc, HTTPError) and exc.code in (401, 403, 429, 451):
+                        break
+            if recovered:
+                print(f"Century Asia recovered {recovered} next-day showtimes at {base} for {tomorrow}")
+                continue
             print(f"::warning::Century Asia has no current public screenings at {base}", file=sys.stderr)
             unavailable.add(cid)
     return unavailable
