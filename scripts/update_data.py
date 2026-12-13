@@ -549,10 +549,12 @@ def atmovies_date_page(url):
     return page
 
 
-def atmovies_chains(master, include_showtimes=False):
+def atmovies_chains(master, include_showtimes=False, include_chin=False):
     areas = {"02": "02", "033": "03", "035": "35", "037": "37", "038": "38",
              "044": "04", "045": "45", "055": "55", "066": "06", "077": "07", "089": "89"}
     chains = ("威秀", "MUVIE", "新光", "秀泰") if include_showtimes else ("威秀", "MUVIE", "新光")
+    if include_chin:
+        chains += ("親親影城",)
     century_ids = {"喜樂時代影城西門今日店": "ximen", "喜樂時代影城高雄總圖店": "kaohsiung"}
     branches = {chain_branch_key(p["location_name"]):p for p in master["locations"]
                 if p["active"] and p["latitude"] and (p["location_name"] in century_ids
@@ -560,7 +562,7 @@ def atmovies_chains(master, include_showtimes=False):
     menu = request(AT).decode("utf-8")
     choices = re.findall(r"""new Option\("([^"]+)"\);\s*NewOpt\[\d+\].value = '(\w+)'""", menu)
     branch_names = {"欣欣秀泰影城": "台北欣欣秀泰影城", "雲林北港秀泰": "北港秀泰影城",
-                    "喜樂時代高雄總圖店": "喜樂時代影城高雄總圖店"}
+                    "喜樂時代高雄總圖店": "喜樂時代影城高雄總圖店", "親親戲院": "親親影城"}
     # Taiwan release of this revival is independently confirmed in Vieshow's film detail.
     dawn = movie("來自深淵 深沉靈魂的黎明", "2026-11-13",
                  "https://www.unicornpopcorn.com.tw/ForVsWeb/upload/film/film_20261028024.jpg",
@@ -616,6 +618,8 @@ def atmovies_chains(master, include_showtimes=False):
             if "秀泰" in place["location_name"]:
                 brand = "秀泰影城"
                 official = f"https://www.showtimes.com.tw/cinemas/{place['source_location_code']}/"
+            if place["location_name"] == "親親影城":
+                brand, official = "親親影城", CHIN
             if code := century_ids.get(place["location_name"]):
                 cid, brand, official = f"century-{code}", "喜樂時代影城", CENTURY + code + "/"
             cinema = dict(id=cid, name=place["location_name"], city=cinema_city(place),
@@ -646,7 +650,8 @@ def atmovies_chains(master, include_showtimes=False):
                             if "filmVersion" in item.get("class",[]):
                                 version = text
                             elif (TIME.fullmatch(text) and text >= "06:00"
-                                  and (brand not in {"秀泰影城", "喜樂時代影城"} or (m["id"], cid, day, text) not in known_slots)):
+                                  and (brand not in {"秀泰影城", "喜樂時代影城", "親親影城"}
+                                       or (m["id"], cid, day, text) not in known_slots)):
                                 session(m,cid,day,text,version,source)
     if missing := {"新光影城", "威秀影城"} - checked:
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
@@ -916,7 +921,7 @@ def main():
     ambassador_available = ambassador(master)
     showtimes_available = showtimes_cinemas(master)
     print("Reading AtMovies dated schedules")
-    atmovies_chains(master, include_showtimes=not showtimes_available)
+    atmovies_chains(master, include_showtimes=not showtimes_available, include_chin=bool(unavailable_chin))
     print("Verifying official screening formats")
     enrich_screenings()
     magichour_sessions()
@@ -945,7 +950,7 @@ def main():
         mid for mid, m in movies.items() if m["kind"] == "movies"
         and aliases.get(key(m["title"]), key(m["title"])) not in animation_keys
     }
-    sources = "國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、開眼電影網（新光、威秀及 MUVIE）、MAGIC HOUR（補充時刻表）"
+    sources = "國賓影城、喜樂時代影城、親親影城、秀泰影城、新光影城、美麗新影城、開眼電影網（新光、威秀、MUVIE 等）、MAGIC HOUR（補充時刻表）"
     snapshots = (
         ("data.json", snapshot(anime, updated, sources + "、威秀影城、動畫電影上映地圖", BASE,
                                referenceUpdatedAt=upstream_time, **source_status)),
