@@ -616,6 +616,15 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
     for alias, canonical in aliases.items():
         if canonical in films:
             films[alias] = films[canonical]
+    # A film can leave a catalogue while another cinema still shows it.
+    previous = previous_snapshot("data.json")
+    if previous:
+        active = {row["movieId"] for row in previous["sessions"] if row["date"] >= TODAY}
+        for m in previous["movies"]:
+            if m["id"] in active and m.get("kind") == "anime":
+                slug = key(m["title"])
+                films.setdefault(aliases.get(slug, slug), m)
+                films.setdefault(slug, m)
     latest = (date.fromisoformat(TODAY) + timedelta(days=14)).isoformat()
     yesterday = (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
     jobs = []
@@ -694,6 +703,7 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                             elif (TIME.fullmatch(text) and text >= "06:00"
                                   and (brand not in {"秀泰影城", "喜樂時代影城", "親親影城"}
                                        or (m["id"], cid, day, text) not in known_slots)):
+                                movies.setdefault(m["id"], m)
                                 session(m,cid,day,text,version,source)
     if missing := {"新光影城", "威秀影城"} - checked:
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
