@@ -15,6 +15,8 @@ on:
   schedule:
     # Every three hours, at 02:07, 05:07, …, 23:07 in Taiwan.
     - cron: '7 0,3,6,9,12,15,18,21 * * *'
+    # One cloud retry within the same slot if the public data is still stale.
+    - cron: '47 0,3,6,9,12,15,18,21 * * *'
 permissions:
   contents: read
 concurrency:

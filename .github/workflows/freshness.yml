@@ -1,0 +1,43 @@
+name: Cinema listings over 24 hours old
+on:
+  schedule:
+    - cron: '19 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cinema-freshness
+  cancel-in-progress: false
+jobs:
+  check:
+    if: vars.PUBLISH_PAGES == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check both public listings
+        id: freshness
+        run: python -m scripts.check_freshness
+      - name: Look for a previous alert about this snapshot
+        if: steps.freshness.outputs.alert_key != ''
+        uses: actions/cache/restore@v5
+        id: previous
+        with:
+          path: ${{ runner.temp }}/cinema-freshness-alert
+          key: ${{ steps.freshness.outputs.alert_key }}
+          lookup-only: true
+      - name: Record this alert
+        if: steps.freshness.outputs.alert_key != '' && steps.previous.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/cinema-freshness-alert
+          key: ${{ steps.freshness.outputs.alert_key }}
+      - name: Notify the repository owner
+        if: steps.freshness.outputs.alert_key != '' && steps.previous.outputs.cache-hit != 'true'
+        run: |
+          cat "$RUNNER_TEMP/cinema-freshness-alert"
+          echo "::error::At least one set of published cinema listings has not been updated for 24 hours."
+          exit 1
