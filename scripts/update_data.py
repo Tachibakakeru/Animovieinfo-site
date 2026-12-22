@@ -736,7 +736,7 @@ def previous_official_sessions(url):
 
 
 
-def restore_chain_coverage(now, brands, unavailable_cinemas):
+def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_kong):
     cutoff = now - timedelta(hours=24)
     covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
                for row in screenings.values()}
@@ -760,7 +760,11 @@ def restore_chain_coverage(now, brands, unavailable_cinemas):
             if cid not in prior_cinemas or day < TODAY:
                 continue
             mid = row["movieId"]
-            if prior_cinemas[cid]["brand"] in {"秀泰影城", "國賓影城"} or cid in unavailable_cinemas:
+            official_shin_kong = (
+                cid in unavailable_shin_kong and urlsplit(row["sourceUrl"]).hostname == "www.skcinemas.com"
+            )
+            if (prior_cinemas[cid]["brand"] in {"秀泰影城", "國賓影城"}
+                    or cid in unavailable_cinemas or official_shin_kong):
                 if (mid, cid, day, clock) in live_slots:
                     continue
             elif group in covered:
@@ -824,7 +828,7 @@ def magichour_sessions():
     print(f"MAGIC HOUR added {count} dated sessions")
 
 
-def shin_kong_sessions():
+def shin_kong_sessions(unavailable_cinemas):
     branches = {
         "新光影城台北獅子林": 1001, "新光影城台南西門": 1002, "新光影城台中中港": 1003,
         "新光影城桃園青埔": 1004, "新光影城台北天母": 1005,
@@ -840,6 +844,7 @@ def shin_kong_sessions():
         try:
             page = BeautifulSoup(request(url, timeout=10, attempts=1), "html.parser", from_encoding="utf-8")
         except OSError as exc:
+            unavailable_cinemas.add(cid)
             print(f"Shin Kong schedule unavailable at {url}: {exc}", file=sys.stderr)
             continue
         for film in page.select(".pt-5.pb-3:has(button[data-sessionid])"):
@@ -936,8 +941,9 @@ def enrich_screenings():
     film_ids = {key(m["title"]): mid for mid, m in movies.items()}
     film_ids.update({key(m["title"]): mid for mid, m in movies.items() if m["kind"] == "anime"})
     labels = {}
-    for source in (shin_kong_sessions, miranew_sessions, vieshow_labels):
-        for title, cid, day, clock, label, url in source():
+    unavailable_shin_kong = set()
+    for source in (shin_kong_sessions(unavailable_shin_kong), miranew_sessions(), vieshow_labels()):
+        for title, cid, day, clock, label, url in source:
             slug = key(title)
             mid = film_ids.get(aliases.get(slug, slug))
             if mid:
@@ -959,6 +965,7 @@ def enrich_screenings():
                     label, url, row["auditorium"])
             enriched += 1
     print(f"{added} new public sessions and {enriched} verified schedule labels")
+    return unavailable_shin_kong
 
 
 def main():
@@ -975,7 +982,7 @@ def main():
     print("Reading AtMovies dated schedules")
     atmovies_chains(master, include_showtimes=not showtimes_available, include_chin=bool(unavailable_chin))
     print("Verifying official screening formats")
-    enrich_screenings()
+    unavailable_shin_kong = enrich_screenings()
     magichour_sessions()
     now = datetime.now(TZ)
     recovery_brands = {"威秀影城", "新光影城"}
@@ -983,13 +990,14 @@ def main():
         recovery_brands.add("秀泰影城")
     if not ambassador_available:
         recovery_brands.add("國賓影城")
-    restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin)
+    restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin, unavailable_shin_kong)
     unavailable_sources = [name for name, affected in (
         ("喜樂時代官方" if len(unavailable_century) == len(BRANCHES)
          else "喜樂時代部分分店官方", unavailable_century),
         ("親親影城", unavailable_chin),
         ("國賓官方", not ambassador_available),
         ("秀泰官方", not showtimes_available),
+        (f"新光官方（{len(unavailable_shin_kong)} 家分店）", unavailable_shin_kong),
     ) if affected]
     source_status = {"unavailableSources": unavailable_sources} if unavailable_sources else {}
     updated = now.isoformat(timespec="seconds")
