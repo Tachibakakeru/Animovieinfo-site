@@ -46,6 +46,30 @@ def fresh(start):
     )
 
 
+def local_shin_kong_snapshot():
+    try:
+        if __package__:
+            from . import update_data
+        else:
+            import update_data
+
+        checked_at = datetime.now(TAIPEI).isoformat(timespec="seconds")
+        cinema_names = {name: name for name in update_data.SHIN_KONG_BRANCHES}
+        branches = {}
+        for title, name, day, clock, label, _ in update_data.shin_kong_sessions(cinema_names, set()):
+            branches.setdefault(name, []).append([title, day, clock, label])
+    except (ImportError, OSError, KeyError, ValueError, AttributeError) as error:
+        logging.warning("Local Shin Kong schedules unavailable: %s", error)
+        return ""
+    if not branches:
+        return ""
+    snapshot = json.dumps({"checkedAt": checked_at, "branches": branches}, ensure_ascii=False, separators=(",", ":"))
+    if len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8")) > 60_000:
+        logging.warning("Local Shin Kong schedules exceeded the dispatch input size")
+        return ""
+    return snapshot
+
+
 def backup(start, dry_run):
     if fresh(start):
         return "Current slot already published"
@@ -71,9 +95,13 @@ def backup(start, dry_run):
         return "Two dispatch attempts already recorded for this slot"
     if dry_run:
         return "Would dispatch missing slot"
+    inputs = {"refresh": True, "catchup": True}
+    shin_kong = local_shin_kong_snapshot()
+    if shin_kong:
+        inputs["shin_kong_snapshot"] = shin_kong
     request = Request(
         WORKFLOW + "/dispatches",
-        data=json.dumps({"ref": "main", "inputs": {"refresh": True, "catchup": True}}).encode(),
+        data=json.dumps({"ref": "main", "inputs": inputs}, ensure_ascii=False).encode("utf-8"),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                  "User-Agent": "Animovieinfo-schedule"},
         method="POST",

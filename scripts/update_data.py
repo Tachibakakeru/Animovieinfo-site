@@ -1,6 +1,7 @@
 """Update the Pages snapshot using publicly displayed Taiwanese cinema listings."""
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -29,6 +30,11 @@ BRANCHES = {
     "ximen": ("喜樂時代影城西門今日店", "臺北市", "臺北市萬華區峨眉街52號", 25.043803, 121.505399),
     "kaohsiung": ("喜樂時代影城高雄總圖店", "高雄市", "高雄市前鎮區林森四路189號", 22.609271, 120.302090),
 }
+SHIN_KONG_BRANCHES = {
+    "新光影城台北獅子林": 1001, "新光影城台南西門": 1002, "新光影城台中中港": 1003,
+    "新光影城桃園青埔": 1004, "新光影城台北天母": 1005,
+}
+SHIN_KONG_URL = "https://www.skcinemas.com/Sessions/Sessions?cinemaId="
 # Short editorial summaries. New movies can use the linked cinema's factual credits.
 NOTES = {
     "同級生：十週年重映": "草壁在放學後的教室撞見獨自練唱的佐条。一場校園合唱練習，拉近兩個性格相異的高中生。",
@@ -828,23 +834,21 @@ def magichour_sessions():
     print(f"MAGIC HOUR added {count} dated sessions")
 
 
-def shin_kong_sessions(unavailable_cinemas):
-    branches = {
-        "新光影城台北獅子林": 1001, "新光影城台南西門": 1002, "新光影城台中中港": 1003,
-        "新光影城桃園青埔": 1004, "新光影城台北天母": 1005,
-    }
+def shin_kong_sessions(cinema_names, unavailable_cinemas, timed_out_cinemas=None):
     start = date.fromisoformat(TODAY)
     days = {d.strftime("%m-%d"): d.isoformat()
             for d in (start + timedelta(days=offset) for offset in range(15))}
-    for cid, cinema in cinemas.items():
-        code = branches.get(cinema["name"])
+    for cid, name in cinema_names.items():
+        code = SHIN_KONG_BRANCHES.get(name)
         if not code:
             continue
-        url = f"https://www.skcinemas.com/Sessions/Sessions?cinemaId={code}"
+        url = SHIN_KONG_URL + str(code)
         try:
             page = BeautifulSoup(request(url, timeout=10, attempts=1), "html.parser", from_encoding="utf-8")
         except OSError as exc:
             unavailable_cinemas.add(cid)
+            if timed_out_cinemas is not None and isinstance(getattr(exc, "reason", exc), TimeoutError):
+                timed_out_cinemas.add(cid)
             print(f"Shin Kong schedule unavailable at {url}: {exc}", file=sys.stderr)
             continue
         for film in page.select(".pt-5.pb-3:has(button[data-sessionid])"):
@@ -859,7 +863,44 @@ def shin_kong_sessions(unavailable_cinemas):
                     for button in times.select("button[data-sessionid]"):
                         clock = button.get_text(strip=True)
                         if TIME.fullmatch(clock) and clock >= "06:00":
-                            yield title.get_text(strip=True), cid, day, clock, label, url
+                            yield title.get_text(strip=True).replace("_", " "), cid, day, clock, label, url
+
+
+def submitted_shin_kong_sessions(payload, timed_out_cinemas, unavailable_cinemas):
+    if not payload or not timed_out_cinemas:
+        return
+    now = datetime.now(TZ)
+    try:
+        data = json.loads(payload)
+        checked = datetime.fromisoformat(data["checkedAt"])
+        branches = data["branches"]
+        if checked.tzinfo is None or not timedelta(0) <= now - checked <= timedelta(minutes=30):
+            raise ValueError("snapshot must be from the last 30 minutes")
+        if not isinstance(branches, dict):
+            raise ValueError("expected schedules by branch")
+    except (KeyError, TypeError, ValueError) as exc:
+        print(f"::warning::Ignored submitted Shin Kong schedules: {exc}", file=sys.stderr)
+        return
+
+    start = date.fromisoformat(TODAY)
+    days = {(start + timedelta(days=offset)).isoformat() for offset in range(15)}
+    for cid in sorted(timed_out_cinemas):
+        name = cinemas[cid]["name"]
+        entries = branches.get(name)
+        if not isinstance(entries, list):
+            continue
+        url = SHIN_KONG_URL + str(SHIN_KONG_BRANCHES[name])
+        count = 0
+        for entry in entries:
+            if not isinstance(entry, list) or len(entry) != 4 or not all(isinstance(v, str) for v in entry):
+                continue
+            title, day, clock, label = entry
+            if title and label and day in days and TIME.fullmatch(clock) and clock >= "06:00":
+                yield title, cid, day, clock, label, url
+                count += 1
+        if count:
+            unavailable_cinemas.remove(cid)
+            print(f"Shin Kong used {count} public showtimes from the Windows check for branch {SHIN_KONG_BRANCHES[name]}")
 
 
 def miranew_sessions():
@@ -942,7 +983,15 @@ def enrich_screenings():
     film_ids.update({key(m["title"]): mid for mid, m in movies.items() if m["kind"] == "anime"})
     labels = {}
     unavailable_shin_kong = set()
-    for source in (shin_kong_sessions(unavailable_shin_kong), miranew_sessions(), vieshow_labels()):
+    timed_out_shin_kong = set()
+    cinema_names = {cid: cinema["name"] for cid, cinema in cinemas.items()}
+    sources = (
+        shin_kong_sessions(cinema_names, unavailable_shin_kong, timed_out_shin_kong),
+        submitted_shin_kong_sessions(os.environ.get("LOCAL_SHIN_KONG"), timed_out_shin_kong, unavailable_shin_kong),
+        miranew_sessions(),
+        vieshow_labels(),
+    )
+    for source in sources:
         for title, cid, day, clock, label, url in source:
             slug = key(title)
             mid = film_ids.get(aliases.get(slug, slug))
