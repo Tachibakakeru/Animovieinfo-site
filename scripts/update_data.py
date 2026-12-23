@@ -1,4 +1,5 @@
 """Update the Pages snapshot using publicly displayed Taiwanese cinema listings."""
+import base64
 import hashlib
 import json
 import os
@@ -6,6 +7,7 @@ import re
 import sys
 import time
 import unicodedata
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
@@ -35,6 +37,8 @@ SHIN_KONG_BRANCHES = {
     "新光影城桃園青埔": 1004, "新光影城台北天母": 1005,
 }
 SHIN_KONG_URL = "https://www.skcinemas.com/Sessions/Sessions?cinemaId="
+SHIN_KONG_SNAPSHOT_PREFIX = "zlib:"
+SHIN_KONG_SNAPSHOT_MAX_BYTES = 1_000_000
 # Short editorial summaries. New movies can use the linked cinema's factual credits.
 NOTES = {
     "同級生：十週年重映": "草壁在放學後的教室撞見獨自練唱的佐条。一場校園合唱練習，拉近兩個性格相異的高中生。",
@@ -866,19 +870,37 @@ def shin_kong_sessions(cinema_names, unavailable_cinemas, timed_out_cinemas=None
                             yield title.get_text(strip=True).replace("_", " "), cid, day, clock, label, url
 
 
+def encode_shin_kong_snapshot(snapshot):
+    raw = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw) > SHIN_KONG_SNAPSHOT_MAX_BYTES:
+        raise ValueError("Shin Kong snapshot exceeded its decoded size limit")
+    return SHIN_KONG_SNAPSHOT_PREFIX + base64.b64encode(zlib.compress(raw)).decode("ascii")
+
+
+def decode_shin_kong_snapshot(payload):
+    if not payload.startswith(SHIN_KONG_SNAPSHOT_PREFIX):
+        return json.loads(payload)
+    compressed = base64.b64decode(payload.removeprefix(SHIN_KONG_SNAPSHOT_PREFIX), validate=True)
+    stream = zlib.decompressobj()
+    decoded = stream.decompress(compressed, SHIN_KONG_SNAPSHOT_MAX_BYTES + 1)
+    if len(decoded) > SHIN_KONG_SNAPSHOT_MAX_BYTES or not stream.eof or stream.unused_data:
+        raise ValueError("invalid or oversized compressed Shin Kong snapshot")
+    return json.loads(decoded)
+
+
 def submitted_shin_kong_sessions(payload, timed_out_cinemas, unavailable_cinemas):
     if not payload or not timed_out_cinemas:
         return
     now = datetime.now(TZ)
     try:
-        data = json.loads(payload)
+        data = decode_shin_kong_snapshot(payload)
         checked = datetime.fromisoformat(data["checkedAt"])
         branches = data["branches"]
         if checked.tzinfo is None or not timedelta(0) <= now - checked <= timedelta(minutes=30):
             raise ValueError("snapshot must be from the last 30 minutes")
         if not isinstance(branches, dict):
             raise ValueError("expected schedules by branch")
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, zlib.error) as exc:
         print(f"::warning::Ignored submitted Shin Kong schedules: {exc}", file=sys.stderr)
         return
 

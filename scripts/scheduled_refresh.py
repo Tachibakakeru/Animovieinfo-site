@@ -58,14 +58,14 @@ def local_shin_kong_snapshot():
         branches = {}
         for title, name, day, clock, label, _ in update_data.shin_kong_sessions(cinema_names, set()):
             branches.setdefault(name, []).append([title, day, clock, label])
+        if not branches:
+            return ""
+        snapshot = update_data.encode_shin_kong_snapshot({"checkedAt": checked_at, "branches": branches})
     except (ImportError, OSError, KeyError, ValueError, AttributeError) as error:
         logging.warning("Local Shin Kong schedules unavailable: %s", error)
         return ""
-    if not branches:
-        return ""
-    snapshot = json.dumps({"checkedAt": checked_at, "branches": branches}, ensure_ascii=False, separators=(",", ":"))
-    if len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8")) > 60_000:
-        logging.warning("Local Shin Kong schedules exceeded the dispatch input size")
+    if len(snapshot) > 60_000:
+        logging.warning("Compressed Shin Kong schedules exceeded the dispatch input size")
         return ""
     return snapshot
 
