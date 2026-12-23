@@ -1017,6 +1017,9 @@ def enrich_screenings():
         for title, cid, day, clock, label, url in source:
             slug = key(title)
             mid = film_ids.get(aliases.get(slug, slug))
+            # The Shin Kong anniversary listing is the November 27 general rerelease.
+            if not mid and url.startswith(SHIN_KONG_URL) and slug == key("神隱少女 25週年數位紀念版"):
+                mid = film_ids.get(key("神隱少女"))
             if mid:
                 labels.setdefault((mid, cid, day, clock), set()).add((label, url))
 
