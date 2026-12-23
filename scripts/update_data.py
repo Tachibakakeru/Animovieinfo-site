@@ -8,6 +8,7 @@ import sys
 import time
 import unicodedata
 import zlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
@@ -1024,7 +1025,7 @@ def enrich_screenings():
                 labels.setdefault((mid, cid, day, clock), set()).add((label, url))
 
     enriched = added = 0
-    current_slots = {slot[:4] for slot in screenings}
+    current_slots = Counter(slot[:4] for slot in screenings)
     for (mid, cid, day, clock), matches in labels.items():
         if (mid, cid, day, clock) not in current_slots:
             for label, url in sorted(matches):
@@ -1032,9 +1033,18 @@ def enrich_screenings():
                 added += 1
     for slot, row in list(screenings.items()):
         matches = labels.get(slot[:4], ())
-        if row["version"] == "版本未標示" and len(matches) == 1:
-            label, url = next(iter(matches))
-            del screenings[slot]
+        if row["version"] != "版本未標示" or not matches:
+            continue
+        # A generic AtMovies time can group multiple official Shin Kong screenings.
+        if len(matches) > 1 and (
+            current_slots[slot[:4]] != 1
+            or row["auditorium"]
+            or not row["sourceUrl"].startswith(AT)
+            or not all(url.startswith(SHIN_KONG_URL) for _, url in matches)
+        ):
+            continue
+        del screenings[slot]
+        for label, url in sorted(matches):
             session(movies[row["movieId"]], row["cinemaId"], row["date"], row["time"],
                     label, url, row["auditorium"])
             enriched += 1
