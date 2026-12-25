@@ -22,6 +22,7 @@ from bs4 import BeautifulSoup
 SITE = Path(__file__).resolve().parents[1] / "site"
 BASE = "https://dandadany.github.io/anime_movie_screening/"
 CENTURY = "https://ticket.centuryasia.com.tw/"
+XIMEN = "https://ximen.centuryasia.com.tw/"
 CHIN = "https://www.ccmovie.com.tw/"
 AMBASSADOR = "https://www.ambassador.com.tw/"
 AT = "https://www.atmovies.com.tw/showtime/"
@@ -182,13 +183,93 @@ def century_dated_showtimes(base, code, program, day):
                 yield clock, str(group.get("progsubid") or ""), str(group.get("RoomName") or "")
 
 
+def ximen_screenings(cid):
+    listing = soup(XIMEN + "Movie_Info.aspx", timeout=12, attempts=2)
+    links = listing.select("#ContentPlaceHolder1_movie_poster a.mosaic-overlay[href]")
+    if not links:
+        return False
+    films = {}
+    for link in links:
+        url = urljoin(XIMEN, link["href"])
+        if url.startswith(XIMEN + "Movie_Info_detail.aspx?programid="):
+            films[url] = link.parent.select_one("img[src]")
+    complete = True
+    count = 0
+    for url, poster in films.items():
+        try:
+            page = soup(url, timeout=8, attempts=1)
+        except OSError as exc:
+            print(f"::warning::Ximen film unavailable at {url}: {exc}", file=sys.stderr)
+            complete = False
+            if isinstance(exc, HTTPError) and exc.code in (401, 403, 429, 451):
+                break
+            continue
+
+        def field(name):
+            element = page.select_one("#ContentPlaceHolder1_" + name)
+            return element.get_text(strip=True) if element else ""
+
+        title, release = field("MovieName"), field("ReleaseDate")
+        genres = re.split("[,、，/]", field("FilmClass"))
+        kind = film_kind(genres)
+        if not kind:
+            continue
+        if not title or not DATE.fullmatch(release):
+            complete = False
+            continue
+        image = urljoin(XIMEN, poster["src"]) if poster else ""
+        try:
+            m = movie(title, release, image, url, genres, kind)
+        except ValueError:
+            complete = False
+            continue
+        m.update(sourceUrl=url, genres=genres, posterCreditUrl=url,
+                 originalTitle=field("MovieName2"), director=field("Director"))
+        if image:
+            m["posterSource"] = image
+        duration = re.fullmatch(r"(\d+)時(\d+)分", field("ShowTimes"))
+        if duration:
+            m["runtime"] = int(duration[1]) * 60 + int(duration[2])
+        selected = page.select_one("#UserSelectDate li.tickets_date_ing .tdd_d")
+        day = selected.get("value", "").replace("/", "-") if selected else ""
+        if not DATE.fullmatch(day) or day < TODAY:
+            continue
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            complete = False
+            continue
+        for group in page.select(".tickets_date_csbox"):
+            label = group.select_one(".tickets_date_cs")
+            room, _, version = (label.get_text(" ", strip=True) if label else "").rpartition(" ")
+            for item in group.select(".tickets_date_cts li[onclick]"):
+                clock = item.get_text(strip=True)
+                # Read the published date and branch from the markup without opening the booking link.
+                match = re.search(r"window\.open\('([^']+)'", item["onclick"])
+                if not match or not TIME.fullmatch(clock):
+                    continue
+                query = parse_qs(urlsplit(match[1]).query)
+                if query.get("siteid", [""])[0].lower() == "ximen" and query.get("date") == [f"{day} {clock}"]:
+                    session(m, cid, day, clock, version, url, room)
+                    count += 1
+    print(f"Ximen public programme: {len(films)} films, {count} verified screenings")
+    return complete and count > 0
+
+
 def century():
     unavailable = set()
     tomorrow = (date.fromisoformat(TODAY) + timedelta(days=1)).isoformat()
     for code, (name, city, address, lat, lng) in BRANCHES.items():
-        base = CENTURY + code + "/"
+        base = XIMEN if code == "ximen" else CENTURY + code + "/"
         cid = "century-" + code
+        cinemas[cid] = dict(id=cid, name=name, city=city, address=address, lat=lat, lng=lng,
+                            brand="喜樂時代影城", sourceUrl=base)
         try:
+            if code == "ximen":
+                if not ximen_screenings(cid):
+                    print("::warning::Ximen public programme incomplete", file=sys.stderr)
+                    unavailable.add(cid)
+                continue
             listing = soup(base + "movie_info.aspx", timeout=12, attempts=2)
         except OSError as exc:
             print(f"::warning::Century Asia listing unavailable at {base}: {exc}", file=sys.stderr)
@@ -199,7 +280,6 @@ def century():
             print(f"::warning::Century Asia has no film list at {base}", file=sys.stderr)
             unavailable.add(cid)
             continue
-        cinemas[cid] = dict(id=cid, name=name, city=city, address=address, lat=lat, lng=lng, brand="喜樂時代影城", sourceUrl=base)
         seen = set()
         next_day_films = []
         for row in rows:
@@ -683,7 +763,8 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
             if place["location_name"] == "親親影城":
                 brand, official = "親親影城", CHIN
             if code := century_ids.get(place["location_name"]):
-                cid, brand, official = f"century-{code}", "喜樂時代影城", CENTURY + code + "/"
+                cid, brand = f"century-{code}", "喜樂時代影城"
+                official = XIMEN if code == "ximen" else CENTURY + code + "/"
             cinema = dict(id=cid, name=place["location_name"], city=cinema_city(place),
                           brand=brand, address=place["address"], lat=place["latitude"], lng=place["longitude"],
                           sourceUrl=official)
