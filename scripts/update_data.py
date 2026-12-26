@@ -733,10 +733,11 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
         except OSError as exc:
             print(f"AtMovies cinema schedule unavailable at {base}: {exc}", file=sys.stderr)
             return place, []
-        path = urlsplit(base).path
+        # The calendar can use another area code for the same theatre.
+        theatre_path = urlsplit(base).path.rsplit("/", 2)[0]
         dates = {}
         for link in current.select("a[href]"):
-            match = re.fullmatch(re.escape(path) + r"(\d{4})(\d\d)(\d\d)/", link["href"])
+            match = re.fullmatch(re.escape(theatre_path) + r"/a\d{2}/(\d{4})(\d\d)(\d\d)/", link["href"])
             if match:
                 day = "-".join(match.groups())
                 if TODAY <= day <= latest:
