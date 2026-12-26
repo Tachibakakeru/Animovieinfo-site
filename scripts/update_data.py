@@ -783,20 +783,28 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                 for table in page.select("ul#theaterShowtimeTable"):
                     title = table.select_one(".filmTitle a")
                     m = films.get(key(title.get_text(strip=True))) if title else None
+                    # The default and dated pages use different names for this AtMovies ID.
+                    if brand == "秀泰影城" and not m and title and title.get("href") == "/movie/faen21357150/":
+                        m = films.get(key("復仇者聯盟：末日崛起"))
                     if not m:
                         continue
                     cinemas[cid] = cinema
                     for times in table.select("li > ul"):
+                        film = m
                         version = ""
                         for item in times.find_all("li", recursive=False):
                             text = item.get_text(strip=True).replace("：",":")
                             if "filmVersion" in item.get("class",[]):
+                                # AtMovies lists the edition before the format. Match the
+                                # confirmed ShowTimes programme before comparing prior slots.
+                                if brand == "秀泰影城" and text == "彩蛋版":
+                                    film = films.get(key(m["title"] + text), m)
                                 version = text
                             elif (TIME.fullmatch(text) and text >= "06:00"
                                   and (brand not in {"秀泰影城", "喜樂時代影城", "親親影城"}
-                                       or (m["id"], cid, day, text) not in known_slots)):
-                                movies.setdefault(m["id"], m)
-                                session(m,cid,day,text,version,source)
+                                       or (film["id"], cid, day, text) not in known_slots)):
+                                movies.setdefault(film["id"], film)
+                                session(film, cid, day, text, version, source)
     if missing := {"新光影城", "威秀影城"} - checked:
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
 
@@ -833,6 +841,10 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
     covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
                for row in screenings.values()}
     live_slots = {slot[:4] for slot in screenings}
+    # Older AtMovies snapshots stored the edition as a format under the base title.
+    showtimes_editions = {(key(movies[mid]["title"]), cid, day, clock)
+                          for mid, cid, day, clock in live_slots
+                          if cinemas[cid]["brand"] == "秀泰影城" and movies[mid]["title"].endswith("彩蛋版")}
 
     for kind, name in (("anime", "data.json"), ("movies", "movies-data.json")):
         previous = previous_snapshot(name)
@@ -858,6 +870,9 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
             if (prior_cinemas[cid]["brand"] in {"秀泰影城", "國賓影城"}
                     or cid in unavailable_cinemas or official_shin_kong):
                 if (mid, cid, day, clock) in live_slots:
+                    continue
+                if (prior_cinemas[cid]["brand"] == "秀泰影城" and row["sourceUrl"].startswith(AT)
+                        and (key(prior_movies[mid]["title"] + "彩蛋版"), cid, day, clock) in showtimes_editions):
                     continue
             elif group in covered:
                 continue
