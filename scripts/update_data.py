@@ -669,19 +669,6 @@ def chain_branch_key(name):
     return key(alternate.get(name, name).removesuffix("影城").replace("臺", "台"))
 
 
-def atmovies_date_page(url):
-    try:
-        return soup(url, timeout=12, attempts=2)
-    except HTTPError as exc:
-        if exc.code != 502:
-            raise
-    print(f"AtMovies dated schedule returned HTTP 502 at {url}; retrying in 15 seconds", file=sys.stderr)
-    time.sleep(15)
-    page = soup(url, timeout=12, attempts=1)
-    print(f"AtMovies dated schedule request recovered at {url}")
-    return page
-
-
 def atmovies_chains(master, include_showtimes=False, include_chin=False):
     areas = {"02": "02", "033": "03", "035": "35", "037": "37", "038": "38",
              "044": "04", "045": "45", "055": "55", "066": "06", "077": "07", "089": "89"}
@@ -706,6 +693,10 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                   "https://www.vscinemas.com.tw/film/detail.aspx?id=4728")
     tokyo.update(runtime=91, director="今敏", originalTitle="Tokyo Godfathers",
                  posterCreditUrl="https://www.atmovies.com.tw/movie/ftjp40388473/")
+    ptp = movie("PTP：永遠不滅", "2024-12-20",
+                "https://www.atmovies.com.tw/photo101/fsjp72607742/pl_fsjp72607742.jpg",
+                "https://www.vscinemas.com.tw/vsweb/film/detail.aspx?id=7639", ["紀錄片"], "movies")
+    ptp.update(runtime=145, originalTitle="SUNRISE TO SUNSET", posterCreditUrl=ptp["sourceUrl"])
     films = {key(m["title"]): m for m in movies.values()}
     # Confirmed animation takes precedence if a source gives a title a conflicting category.
     films.update({key(m["title"]): m for m in movies.values() if m["kind"] == "anime"})
@@ -737,7 +728,7 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
             current = soup(base, timeout=12, attempts=2)
         except OSError as exc:
             print(f"AtMovies cinema schedule unavailable at {base}: {exc}", file=sys.stderr)
-            return place, []
+            return place, [], []
         # The calendar can use another area code for the same theatre.
         theatre_path = urlsplit(base).path.rsplit("/", 2)[0]
         dates = {}
@@ -748,18 +739,43 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                 if TODAY <= day <= latest:
                     dates[day] = urljoin(base, link["href"])
         pages = [(None, base, current)]
+        deferred = []
         for day, url in sorted(dates.items()):
             try:
-                page = atmovies_date_page(url)
+                page = soup(url, timeout=12, attempts=2)
             except OSError as exc:
+                if isinstance(exc, HTTPError) and exc.code == 502:
+                    print(f"AtMovies dated schedule returned HTTP 502 at {url}; deferring retry", file=sys.stderr)
+                    deferred.append((place, day, url, time.monotonic() + 15))
+                    continue
                 print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
                 continue
             pages.append((day, url, page))
-        return place, pages
+        return place, pages, deferred
+
+    def branch_pages(pool):
+        pending = []
+        for place, pages, deferred in pool.map(fetch_branch, jobs):
+            pending.extend(deferred)
+            yield place, pages
+        # Let the upstream recover while the other theatres are being processed.
+        for place, day, url, retry_at in sorted(pending, key=lambda item: item[3])[:4]:
+            time.sleep(max(0, retry_at - time.monotonic()))
+            try:
+                page = soup(url, timeout=12, attempts=1)
+            except OSError as exc:
+                print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
+                continue
+            print(f"AtMovies dated schedule request recovered at {url}")
+            yield place, [(day, url, page)]
+        if len(pending) > 4:
+            print(f"::warning::AtMovies deferred retry limit reached for {len(pending) - 4} additional pages",
+                  file=sys.stderr)
+
     checked = set()
     known_slots = {slot[:4] for slot in screenings}
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for place, pages in pool.map(fetch_branch,jobs):
+        for place, pages in branch_pages(pool):
             cid = "ref-" + str(place["id"])
             brand = "新光影城" if "新光" in place["location_name"] else "威秀影城"
             official = "https://www.skcinemas.com/sessions" if brand == "新光影城" else "https://www.vscinemas.com.tw/ShowTimes/"
@@ -792,6 +808,8 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                     # The default and dated pages use different names for this AtMovies ID.
                     if brand == "秀泰影城" and not m and title and title.get("href") == "/movie/faen21357150/":
                         m = films.get(key("復仇者聯盟：末日崛起"))
+                    if not m and title and title.get("href") == "/movie/fhjp30476486/":
+                        m = films.get(key("劇場版 排球少年!! 垃圾場的決戰"))
                     if not m and title and title.get("href") == "/movie/fUatm0853020/":
                         edition = table.select_one(".filmVersion")
                         if edition and edition.get_text(strip=True) == "4K全新修復版":
