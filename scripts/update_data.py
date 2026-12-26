@@ -701,6 +701,11 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                  "https://www.unicornpopcorn.com.tw/ForVsWeb/upload/film/film_20261028024.jpg",
                  "https://www.vscinemas.com.tw/VsWeb/film/detail.aspx?id=9074")
     dawn.update(runtime=119, director="小島正幸", description="為了尋找母親，莉可與雷古、娜娜奇來到深界第五層，在那裡遇見黎明卿與他的女兒普魯修卡。", posterCreditUrl=dawn["sourceUrl"])
+    tokyo = movie("東京教父", "2025-12-24",
+                  "https://www.atmovies.com.tw/photo101/ftjp40388473/pl_ftjp40388473.jpg",
+                  "https://www.vscinemas.com.tw/film/detail.aspx?id=4728")
+    tokyo.update(runtime=91, director="今敏", originalTitle="Tokyo Godfathers",
+                 posterCreditUrl="https://www.atmovies.com.tw/movie/ftjp40388473/")
     films = {key(m["title"]): m for m in movies.values()}
     # Confirmed animation takes precedence if a source gives a title a conflicting category.
     films.update({key(m["title"]): m for m in movies.values() if m["kind"] == "anime"})
@@ -787,6 +792,10 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                     # The default and dated pages use different names for this AtMovies ID.
                     if brand == "秀泰影城" and not m and title and title.get("href") == "/movie/faen21357150/":
                         m = films.get(key("復仇者聯盟：末日崛起"))
+                    if not m and title and title.get("href") == "/movie/fUatm0853020/":
+                        edition = table.select_one(".filmVersion")
+                        if edition and edition.get_text(strip=True) == "4K全新修復版":
+                            m = films.get(key("燕尾蝶 4K全新修復版"))
                     if not m:
                         continue
                     cinemas[cid] = cinema
