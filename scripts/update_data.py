@@ -697,6 +697,11 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                 "https://www.atmovies.com.tw/photo101/fsjp72607742/pl_fsjp72607742.jpg",
                 "https://www.vscinemas.com.tw/vsweb/film/detail.aspx?id=7639", ["紀錄片"], "movies")
     ptp.update(runtime=145, originalTitle="SUNRISE TO SUNSET", posterCreditUrl=ptp["sourceUrl"])
+    below = movie("深淵之上", "2026-12-04",
+                  "https://assets.showtimes.com.tw/images/dd67eb259cd82450d63ac2bc505a5454.jpg",
+                  "https://www.showtimes.com.tw/programs/13201/", ["動作", "科幻", "驚悚"], "movies")
+    below.update(runtime=87, originalTitle="ABOVE THE BELOW", director="伊卓瑞斯艾巴、馬丁歐文",
+                 posterCreditUrl=below["sourceUrl"])
     films = {key(m["title"]): m for m in movies.values()}
     # Confirmed animation takes precedence if a source gives a title a conflicting category.
     films.update({key(m["title"]): m for m in movies.values() if m["kind"] == "anime"})
@@ -827,7 +832,10 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                                 # confirmed ShowTimes programme before comparing prior slots.
                                 if brand == "秀泰影城" and text == "彩蛋版":
                                     film = films.get(key(m["title"] + text), m)
-                                version = text
+                                if brand == "秀泰影城" and version.endswith("場") and text:
+                                    version = f"{version} {text}"
+                                else:
+                                    version = text
                             elif (TIME.fullmatch(text) and text >= "06:00"
                                   and (brand not in {"秀泰影城", "喜樂時代影城", "親親影城"}
                                        or (film["id"], cid, day, text) not in known_slots)):
@@ -873,6 +881,10 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
     showtimes_editions = {(key(movies[mid]["title"]), cid, day, clock)
                           for mid, cid, day, clock in live_slots
                           if cinemas[cid]["brand"] == "秀泰影城" and movies[mid]["title"].endswith("彩蛋版")}
+    # A special screening can be named in the earlier film title and in today's format.
+    special_slots = {(key(movies[mid]["title"] + version.split()[0]), cid, day, clock)
+                     for mid, cid, day, clock, version, _ in screenings
+                     if cinemas[cid]["brand"] == "秀泰影城" and version.strip() and version.split()[0].endswith("場")}
 
     for kind, name in (("anime", "data.json"), ("movies", "movies-data.json")):
         previous = previous_snapshot(name)
@@ -898,6 +910,8 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
             if (prior_cinemas[cid]["brand"] in {"秀泰影城", "國賓影城"}
                     or cid in unavailable_cinemas or official_shin_kong):
                 if (mid, cid, day, clock) in live_slots:
+                    continue
+                if (key(prior_movies[mid]["title"]), cid, day, clock) in special_slots:
                     continue
                 if (prior_cinemas[cid]["brand"] == "秀泰影城" and row["sourceUrl"].startswith(AT)
                         and (key(prior_movies[mid]["title"] + "彩蛋版"), cid, day, clock) in showtimes_editions):
