@@ -811,7 +811,7 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                     title = table.select_one(".filmTitle a")
                     m = films.get(key(title.get_text(strip=True))) if title else None
                     # The default and dated pages use different names for this AtMovies ID.
-                    if brand == "秀泰影城" and not m and title and title.get("href") == "/movie/faen21357150/":
+                    if not m and title and title.get("href") == "/movie/faen21357150/":
                         m = films.get(key("復仇者聯盟：末日崛起"))
                     if not m and title and title.get("href") == "/movie/fhjp30476486/":
                         m = films.get(key("劇場版 排球少年!! 垃圾場的決戰"))
