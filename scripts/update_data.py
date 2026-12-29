@@ -1173,6 +1173,17 @@ def enrich_screenings():
                 labels.setdefault((mid, cid, day, clock), set()).add((label, url))
 
     enriched = added = 0
+    # AtMovies uses the base title for Shin Kong's explicitly named encore edition.
+    # Only replace an unlabelled entry when the official schedule confirms that slot.
+    base_id = film_ids.get(key("復仇者聯盟：末日崛起"))
+    edition_id = film_ids.get(key("復仇者聯盟：末日崛起 彩蛋版"))
+    for slot, row in list(screenings.items()):
+        if (row["movieId"] == base_id and row["version"] == "版本未標示"
+                and not row["auditorium"] and row["sourceUrl"].startswith(AT)
+                and cinemas[row["cinemaId"]]["brand"] == "新光影城"):
+            matches = labels.get((edition_id, *slot[1:4]), ())
+            if matches and all(url.startswith(SHIN_KONG_URL) for _, url in matches):
+                del screenings[slot]
     current_slots = Counter(slot[:4] for slot in screenings)
     for (mid, cid, day, clock), matches in labels.items():
         if (mid, cid, day, clock) not in current_slots:
