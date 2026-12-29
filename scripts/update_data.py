@@ -93,7 +93,7 @@ def film_kind(genres):
     if not labels - {"其他", "其他類型", "未分類", "未標示", "other", "-", "--", "無"}:
         return None
     if labels & {"concert", "livestream", "sport", "sports"} or any(
-        word in label for label in labels for word in ("演唱會", "直播", "賽事")
+        word in label for label in labels - {"演唱會電影"} for word in ("演唱會", "直播", "賽事")
     ):
         return None
     return "movies"
@@ -755,8 +755,8 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
             try:
                 page = soup(url, timeout=12, attempts=2)
             except OSError as exc:
-                if isinstance(exc, HTTPError) and exc.code == 502:
-                    print(f"AtMovies dated schedule returned HTTP 502 at {url}; deferring retry", file=sys.stderr)
+                if isinstance(exc, TimeoutError) or (isinstance(exc, HTTPError) and exc.code == 502):
+                    print(f"AtMovies dated schedule failed at {url}: {exc}; deferring retry", file=sys.stderr)
                     deferred.append((place, day, url, time.monotonic() + 15))
                     continue
                 print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
