@@ -235,18 +235,27 @@ def ximen_screenings(cid):
         if not DATE.fullmatch(day) or day < TODAY:
             continue
         try:
-            date.fromisoformat(day)
+            selected_date = date.fromisoformat(day)
         except ValueError:
             complete = False
             continue
         for group in page.select(".tickets_date_csbox"):
             label = group.select_one(".tickets_date_cs")
             room, _, version = (label.get_text(" ", strip=True) if label else "").rpartition(" ")
-            for item in group.select(".tickets_date_cts li[onclick]"):
+            for item in group.select(".tickets_date_cts li"):
                 clock = item.get_text(strip=True)
+                if not TIME.fullmatch(clock):
+                    continue
+                if not item.has_attr("onclick"):
+                    # The branch page also publishes plain times without a booking link.
+                    if (room and version and clock >= "06:00"
+                            and selected.get_text(strip=True) == f"{selected_date.month}/{selected_date.day}"):
+                        session(m, cid, day, clock, version, url, room)
+                        count += 1
+                    continue
                 # Read the published date and branch from the markup without opening the booking link.
                 match = re.search(r"window\.open\('([^']+)'", item["onclick"])
-                if not match or not TIME.fullmatch(clock):
+                if not match:
                     continue
                 query = parse_qs(urlsplit(match[1]).query)
                 if query.get("siteid", [""])[0].lower() == "ximen" and query.get("date") == [f"{day} {clock}"]:
