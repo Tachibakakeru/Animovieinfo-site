@@ -727,6 +727,12 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
             jobs.append((place, AT + f"{code}/a{area}/"))
     if not jobs:
         raise ValueError("Cannot map Vieshow branches in the AtMovies directory")
+
+    def page_date(page):
+        heading = next((h.get_text(strip=True) for h in page.select("h3")
+                        if re.match(r"^\d{4}/\d{2}/\d{2}", h.get_text(strip=True))), "")
+        return heading[:10].replace("/", "-")
+
     def fetch_branch(job):
         place, base = job
         try:
@@ -756,6 +762,11 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                 print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
                 continue
             pages.append((day, url, page))
+        empty_today = any(day == TODAY and (page_date(page) != TODAY or not page.select_one("ul#theaterShowtimeTable"))
+                          for day, _, page in pages)
+        if page_date(current) == yesterday and (TODAY not in dates or empty_today):
+            print(f"AtMovies previous-day listing at {base}; deferring today's check")
+            deferred.append((place, TODAY, base, time.monotonic() + 15))
         return place, pages, deferred
 
     def branch_pages(pool):
@@ -769,7 +780,10 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
             try:
                 page = soup(url, timeout=12, attempts=1)
             except OSError as exc:
-                print(f"AtMovies dated schedule unavailable at {url}: {exc}", file=sys.stderr)
+                print(f"AtMovies deferred schedule unavailable at {url}: {exc}", file=sys.stderr)
+                continue
+            if page_date(page) != day or not page.select_one("ul#theaterShowtimeTable"):
+                print(f"::warning::AtMovies has no confirmed schedule for {day} at {url}", file=sys.stderr)
                 continue
             print(f"AtMovies dated schedule request recovered at {url}")
             yield place, [(day, url, page)]
@@ -797,11 +811,7 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                           sourceUrl=official)
             cinemas.setdefault(cid, cinema)
             for expected_date, source, page in pages:
-                heading = next((h.get_text(strip=True) for h in page.select("h3")
-                                if re.match(r"^\d{4}/\d{2}/\d{2}",h.get_text(strip=True))), "")
-                if not heading:
-                    continue
-                day = heading[:10].replace("/", "-")
+                day = page_date(page)
                 valid_dates = (TODAY, yesterday) if expected_date is None else (expected_date,)
                 if day not in valid_dates:
                     continue
