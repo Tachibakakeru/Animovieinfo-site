@@ -188,6 +188,12 @@ def ximen_screenings(cid):
     links = listing.select("#ContentPlaceHolder1_movie_poster a.mosaic-overlay[href]")
     if not links:
         return False
+    # Special screenings can move to the upcoming list before their show date.
+    latest = (date.fromisoformat(TODAY) + timedelta(days=14)).isoformat()
+    for link in listing.select("#ContentPlaceHolder1_movie_new_poster a.mosaic-overlay[href]"):
+        release = link.select_one("p")
+        if release and TODAY <= release.get_text(strip=True) <= latest:
+            links.append(link)
     films = {}
     for link in links:
         url = urljoin(XIMEN, link["href"])
