@@ -812,6 +812,14 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
 
     checked = set()
     known_slots = {slot[:4] for slot in screenings}
+    # AtMovies groups Ximen's holiday screenings under the regular title.
+    for mid, cid, day, clock, _, _ in screenings:
+        if cid != "century-ximen":
+            continue
+        title = movies[mid]["title"]
+        base_title = re.sub(r"^[（(][^）)]*特別場[）)]\s*", "", title)
+        if base_title != title and (base := films.get(key(base_title))):
+            known_slots.add((base["id"], cid, day, clock))
     with ThreadPoolExecutor(max_workers=2) as pool:
         for place, pages in branch_pages(pool):
             cid = "ref-" + str(place["id"])
