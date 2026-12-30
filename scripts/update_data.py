@@ -852,6 +852,8 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                         m = films.get(key("復仇者聯盟：末日崛起"))
                     if not m and title and title.get("href") == "/movie/fhjp30476486/":
                         m = films.get(key("劇場版 排球少年!! 垃圾場的決戰"))
+                    if not m and title and title.get("href") == "/movie/faen32557122/":
+                        m = films.get(key("憤怒鳥玩電影3：全家總動員"))
                     if not m and title and title.get("href") == "/movie/fUatm0853020/":
                         edition = table.select_one(".filmVersion")
                         if edition and edition.get_text(strip=True) == "4K全新修復版":
