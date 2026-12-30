@@ -1202,17 +1202,6 @@ def enrich_screenings():
                 labels.setdefault((mid, cid, day, clock), set()).add((label, url))
 
     enriched = added = 0
-    # AtMovies uses the base title for Shin Kong's explicitly named encore edition.
-    # Only replace an unlabelled entry when the official schedule confirms that slot.
-    base_id = film_ids.get(key("復仇者聯盟：末日崛起"))
-    edition_id = film_ids.get(key("復仇者聯盟：末日崛起 彩蛋版"))
-    for slot, row in list(screenings.items()):
-        if (row["movieId"] == base_id and row["version"] == "版本未標示"
-                and not row["auditorium"] and row["sourceUrl"].startswith(AT)
-                and cinemas[row["cinemaId"]]["brand"] == "新光影城"):
-            matches = labels.get((edition_id, *slot[1:4]), ())
-            if matches and all(url.startswith(SHIN_KONG_URL) for _, url in matches):
-                del screenings[slot]
     current_slots = Counter(slot[:4] for slot in screenings)
     for (mid, cid, day, clock), matches in labels.items():
         if (mid, cid, day, clock) not in current_slots:
@@ -1240,6 +1229,24 @@ def enrich_screenings():
     return unavailable_shin_kong
 
 
+def deduplicate_shin_kong_encore():
+    # Check after recovery so recently verified official formats also cover the base title.
+    base = key("復仇者聯盟：末日崛起")
+    encore = key("復仇者聯盟：末日崛起 彩蛋版")
+    confirmed = {
+        slot[1:4] for slot, row in screenings.items()
+        if row["sourceUrl"].startswith(SHIN_KONG_URL)
+        and row["version"] != "版本未標示"
+        and key(movies[row["movieId"]]["title"]) == encore
+    }
+    for slot, row in list(screenings.items()):
+        if (slot[1:4] in confirmed and row["version"] == "版本未標示"
+                and not row["auditorium"] and row["sourceUrl"].startswith(AT)
+                and cinemas[row["cinemaId"]]["brand"] == "新光影城"
+                and key(movies[row["movieId"]]["title"]) == base):
+            del screenings[slot]
+
+
 def main():
     print("Reading public animation catalogue")
     upstream_time = reference()
@@ -1263,6 +1270,7 @@ def main():
     if not ambassador_available:
         recovery_brands.add("國賓影城")
     restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin, unavailable_shin_kong)
+    deduplicate_shin_kong_encore()
     unavailable_sources = [name for name, affected in (
         ("喜樂時代官方" if len(unavailable_century) == len(BRANCHES)
          else "喜樂時代部分分店官方", unavailable_century),
