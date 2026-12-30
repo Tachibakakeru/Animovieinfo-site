@@ -718,11 +718,15 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
         if canonical in films:
             films[alias] = films[canonical]
     # A film can leave a catalogue while another cinema still shows it.
-    previous = previous_snapshot("data.json")
-    if previous:
+    for filename, kind in (("data.json", "anime"), ("movies-data.json", "movies")):
+        previous = previous_snapshot(filename)
+        if not previous:
+            continue
         active = {row["movieId"] for row in previous["sessions"] if row["date"] >= TODAY}
         for m in previous["movies"]:
-            if m["id"] in active and m.get("kind") == "anime":
+            if m["id"] in active and m.get("kind") == kind:
+                if kind == "movies" and film_kind(m.get("genres", [])) != kind:
+                    continue
                 slug = key(m["title"])
                 films.setdefault(aliases.get(slug, slug), m)
                 films.setdefault(slug, m)
