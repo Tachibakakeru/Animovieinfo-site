@@ -916,6 +916,12 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
     covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
                for row in screenings.values()}
     live_slots = {slot[:4] for slot in screenings}
+    # A refreshed AtMovies listing supersedes earlier times for the same film.
+    refreshed_showtimes = {
+        (row["cinemaId"], row["date"], row["movieId"], row["sourceUrl"])
+        for row in screenings.values()
+        if cinemas[row["cinemaId"]]["brand"] == "秀泰影城" and row["sourceUrl"].startswith(AT)
+    }
     # Older AtMovies snapshots stored the edition as a format under the base title.
     showtimes_editions = {(key(movies[mid]["title"]), cid, day, clock)
                           for mid, cid, day, clock in live_slots
@@ -949,6 +955,8 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
             if (prior_cinemas[cid]["brand"] in {"秀泰影城", "國賓影城"}
                     or cid in unavailable_cinemas or official_shin_kong):
                 if (mid, cid, day, clock) in live_slots:
+                    continue
+                if (cid, day, mid, row["sourceUrl"]) in refreshed_showtimes:
                     continue
                 if (key(prior_movies[mid]["title"]), cid, day, clock) in special_slots:
                     continue
