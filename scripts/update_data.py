@@ -525,6 +525,21 @@ def ambassador(master):
     return True
 
 
+# ShowTimes labels this cinema release and its special screenings as concerts.
+SHOWTIMES_CONCERT_FILMS = {
+    13225: "五月天 5525 大電影：昨日重現",
+    13293: "五月天 5525 大電影：昨日重現 螢光同樂場",
+    13263: "五月天 5525 大電影：昨日重現 嗨唱場",
+    13257: "五月天 5525 大電影：昨日重現 跨年中控手燈場",
+}
+
+
+def showtimes_genres(program_id, title, genres):
+    if SHOWTIMES_CONCERT_FILMS.get(program_id) == title:
+        return ["演唱會電影" if label in {"concert", "演唱會"} else label for label in genres]
+    return genres
+
+
 def showtimes_cinemas(master):
     host = "https://www.showtimes.com.tw"
     try:
@@ -548,7 +563,7 @@ def showtimes_cinemas(master):
         # Language and special-event variants carry separate programme IDs.
         title = re.sub(r"\s*(?:[（(](?:國語|日語|英語)版[）)]|粉絲特典場|特別場)$", "", item["name"]).strip()
         canonical = aliases.get(key(title), key(title))
-        genres = item.get("genres") or []
+        genres = showtimes_genres(item["id"], title, item.get("genres") or [])
         kind = film_kind(genres)
         if ("anime", canonical) in known:
             kind = "anime"
@@ -648,7 +663,9 @@ def showtimes_site(master, host):
                     continue
                 title, release = info.get("name", ""), info.get("datePublished", "")
                 genres = info.get("genre") or []
-                kind = film_kind(genres if isinstance(genres, list) else [genres])
+                genres = showtimes_genres(int(path.split("/")[2]), title,
+                                          genres if isinstance(genres, list) else [genres])
+                kind = film_kind(genres)
                 if title and kind and DATE.fullmatch(release):
                     programs[path] = movie(title, release, info.get("image"), host + path, genres, kind)
                 break
