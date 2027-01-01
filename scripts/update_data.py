@@ -807,10 +807,14 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
             deferred.append((place, TODAY, base, time.monotonic() + 15))
         return place, pages, deferred
 
+    missing_dates = set()
+
     def branch_pages(pool):
         pending = []
         for place, pages, deferred in pool.map(fetch_branch, jobs):
             pending.extend(deferred)
+            if code := century_ids.get(place["location_name"]):
+                missing_dates.update((f"century-{code}", day) for _, day, _, _ in deferred)
             yield place, pages
         # Let the upstream recover while the other theatres are being processed.
         for place, day, url, retry_at in sorted(pending, key=lambda item: item[3])[:4]:
@@ -866,6 +870,8 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                 valid_dates = (TODAY, yesterday) if expected_date is None else (expected_date,)
                 if day not in valid_dates:
                     continue
+                if page.select_one("ul#theaterShowtimeTable"):
+                    missing_dates.discard((cid, day))
                 if day >= TODAY:
                     checked.add(brand)
                 for table in page.select("ul#theaterShowtimeTable"):
@@ -906,6 +912,7 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
                                 session(film, cid, day, text, version, source)
     if missing := {"新光影城", "威秀影城"} - checked:
         print(f"AtMovies has no current dated schedules for {sorted(missing)}", file=sys.stderr)
+    return missing_dates
 
 
 @lru_cache(maxsize=2)
@@ -935,8 +942,9 @@ def previous_official_sessions(url):
 
 
 
-def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_kong):
+def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_kong, missing_dates=()):
     cutoff = now - timedelta(hours=24)
+    missing_branches = {cid for cid, _ in missing_dates}
     covered = {(row["cinemaId"], row["date"], movies[row["movieId"]]["kind"])
                for row in screenings.values()}
     live_slots = {slot[:4] for slot in screenings}
@@ -962,7 +970,7 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
             continue
         prior_movies = {m["id"]: m for m in previous["movies"]}
         prior_cinemas = {c["id"]: c for c in previous["cinemas"]
-                         if c["brand"] in brands or c["id"] in unavailable_cinemas}
+                         if c["brand"] in brands or c["id"] in unavailable_cinemas or c["id"] in missing_branches}
         confirmed_anime = {aliases.get(key(m["title"]), key(m["title"]))
                            for m in movies.values() if m["kind"] == "anime"}
         restored = set()
@@ -972,6 +980,9 @@ def restore_chain_coverage(now, brands, unavailable_cinemas, unavailable_shin_ko
             group = (cid, day, kind)
             if cid not in prior_cinemas or day < TODAY:
                 continue
+            if cid in missing_branches and cid not in unavailable_cinemas:
+                if (cid, day) not in missing_dates or not row["sourceUrl"].startswith(AT):
+                    continue
             mid = row["movieId"]
             official_shin_kong = (
                 cid in unavailable_shin_kong and urlsplit(row["sourceUrl"]).hostname == "www.skcinemas.com"
@@ -1291,7 +1302,8 @@ def main():
     ambassador_available = ambassador(master)
     showtimes_available = showtimes_cinemas(master)
     print("Reading AtMovies dated schedules")
-    atmovies_chains(master, include_showtimes=not showtimes_available, include_chin=bool(unavailable_chin))
+    missing_dates = atmovies_chains(master, include_showtimes=not showtimes_available,
+                                    include_chin=bool(unavailable_chin))
     print("Verifying official screening formats")
     unavailable_shin_kong = enrich_screenings()
     magichour_sessions()
@@ -1301,7 +1313,8 @@ def main():
         recovery_brands.add("秀泰影城")
     if not ambassador_available:
         recovery_brands.add("國賓影城")
-    restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin, unavailable_shin_kong)
+    restore_chain_coverage(now, recovery_brands, unavailable_century | unavailable_chin,
+                           unavailable_shin_kong, missing_dates)
     deduplicate_shin_kong_encore()
     unavailable_sources = [name for name, affected in (
         ("喜樂時代官方" if len(unavailable_century) == len(BRANCHES)
