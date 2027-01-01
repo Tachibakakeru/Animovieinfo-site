@@ -832,11 +832,16 @@ def atmovies_chains(master, include_showtimes=False, include_chin=False):
     checked = set()
     known_slots = {slot[:4] for slot in screenings}
     # AtMovies groups Ximen's holiday screenings under the regular title.
+    ximen_editions = {
+        "復仇者聯盟：末日崛起 彩蛋版": "復仇者聯盟：末日崛起",
+        "復仇者聯盟：末日崛起 特別場": "復仇者聯盟：末日崛起",
+        "燕尾蝶 2027新年 特別場": "燕尾蝶 4K全新修復版",
+    }
     for mid, cid, day, clock, _, _ in screenings:
         if cid != "century-ximen":
             continue
         title = movies[mid]["title"]
-        base_title = re.sub(r"^[（(][^）)]*特別場[）)]\s*", "", title)
+        base_title = ximen_editions.get(title) or re.sub(r"^[（(][^）)]*特別場[）)]\s*", "", title)
         if base_title != title and (base := films.get(key(base_title))):
             known_slots.add((base["id"], cid, day, clock))
     with ThreadPoolExecutor(max_workers=2) as pool:
