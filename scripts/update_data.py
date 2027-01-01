@@ -245,6 +245,9 @@ def ximen_screenings(cid):
         except ValueError:
             complete = False
             continue
+        displayed = re.fullmatch(r"(\d{1,2})/(\d{1,2})", selected.get_text(strip=True))
+        date_matches = displayed and (int(displayed[1]), int(displayed[2])) == (
+            selected_date.month, selected_date.day)
         for group in page.select(".tickets_date_csbox"):
             label = group.select_one(".tickets_date_cs")
             room, _, version = (label.get_text(" ", strip=True) if label else "").rpartition(" ")
@@ -254,8 +257,7 @@ def ximen_screenings(cid):
                     continue
                 if not item.has_attr("onclick"):
                     # The branch page also publishes plain times without a booking link.
-                    if (room and version and clock >= "06:00"
-                            and selected.get_text(strip=True) == f"{selected_date.month}/{selected_date.day}"):
+                    if room and version and clock >= "06:00" and date_matches:
                         session(m, cid, day, clock, version, url, room)
                         count += 1
                     continue
